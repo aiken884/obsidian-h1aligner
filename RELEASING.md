@@ -4,6 +4,8 @@
 
 Run once before every **minor** release:
 
+**Scope (maintainer rule, 2026-12-22):** verify only what changed since the last passing run; unchanged items carry over (note which build they passed on in the Verification Log). Run the full checklist only when the maintainer asks.
+
 1. `npm outdated` — check whether dev dependencies have fallen behind (Dependabot also opens a grouped PR every month).
 2. Check the obsidian typings: `devDependencies.obsidian` is currently `^1.13.1`, and `manifest.json`'s `minAppVersion` is `1.13.0` (raised from `1.8.7` in 0.11.1 — the declarative Settings API forced this; see the note below). If the code starts using APIs newer than the current `minAppVersion`,
    bump all three together: `devDependencies.obsidian`, `manifest.json`'s `minAppVersion`, and a new entry in `versions.json`.

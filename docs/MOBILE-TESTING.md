@@ -4,6 +4,8 @@
 Unit and E2E automated tests cannot cover the behavior of real WebViews and mobile file systems.
 **Before every minor release, run through this checklist once on iPhone and once on Android**, and record the results in the table at the bottom.
 
+**Scope (maintainer rule, 2026-12-22):** verify only what changed since the last passing run; unchanged items carry over (note which build they passed on in the Verification Log). Run the full checklist only when the maintainer asks.
+
 Installation: place `main.js`, `manifest.json`, and `styles.css` into
 `<vault>/.obsidian/plugins/heading-aligner/`, then enable the plugin under Community plugins.
 Use **ObsidianTestVault** (the dedicated test vault). Do not run this checklist on the real `ObsidianVault`.

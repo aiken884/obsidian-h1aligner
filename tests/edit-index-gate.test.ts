@@ -151,6 +151,57 @@ describe('EditIndexGate', () => {
         expect(done).toHaveBeenCalledTimes(1);
     });
 
+    describe('the file was saved since it was last known indexed', () => {
+        const saved = () => ({ path: 'a.md', stat: { mtime: 1 } }) as any;
+
+        it('a cache that only looks right is not trusted, by isCurrent or the fallback', async () => {
+            const f = saved();
+            buffer = disk = '# Old\n';
+            gate.edited(f);
+            f.stat.mtime = 2;
+            expect(await gate.isCurrent(f)).toBe(false);
+            await gate.whenIndexed(f, done);
+            await fallback();
+            expect(done).not.toHaveBeenCalled();
+        });
+
+        it('unless that very text was indexed before the last keystroke (then undone)', async () => {
+            const f = saved();
+            buffer = '# New\n';
+            gate.edited(f);
+            f.stat.mtime = 2;
+            disk = '# Ne\n';
+            gate.indexed(f, '# Ne\n');
+            buffer = '# Ne\n';
+            gate.edited(f);
+            expect(await gate.isCurrent(f)).toBe(true);
+        });
+    });
+
+    it('closed, typed then undone, never saved: current once a save can no longer be due', async () => {
+        buffer = disk;
+        gate.edited(file);
+        buffer = undefined;
+        expect(await gate.isCurrent(file)).toBe(false);
+        await fallback();
+        expect(await gate.isCurrent(file)).toBe(true);
+    });
+
+    it('closed: a changed that is not what was typed does not finish the wait', async () => {
+        buffer = disk;
+        gate.edited(file);
+        buffer = undefined;
+        const abandoned = vi.fn<() => void>();
+        await gate.whenIndexed(file, done, abandoned);
+        disk = '# Synced\n';
+        cache = cacheFor(disk);
+        await changed(disk);
+        expect(done).not.toHaveBeenCalled();
+        await fallback();
+        expect(done).not.toHaveBeenCalled();
+        expect(abandoned).toHaveBeenCalledTimes(1);
+    });
+
     it('cancel drops the wait but still knows the note is unindexed', async () => {
         await gate.whenIndexed(file, done);
         gate.cancelAll();

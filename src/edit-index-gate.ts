@@ -1,23 +1,25 @@
 /**
- * edit-index-gate.ts — holds an edit-triggered rename until Obsidian has
- * indexed what the user typed.
+ * edit-index-gate.ts — holds a rename until Obsidian has indexed what the
+ * user typed.
  *
  * The edit debounce can expire before Obsidian's autosave (~2 s), when
- * metadataCache still describes the previous H1. A file counts as indexed
- * when the `data` of a `metadataCache` 'changed' event received after the
- * last keystroke equals its current text (the open editor's content, else the
- * file). Otherwise the rename waits for the 'changed' event that makes it so.
+ * metadataCache still describes the previous H1. After a local edit the cache
+ * is trusted only when
+ *   - a `metadataCache` 'changed' event carried the file's current text (the
+ *     open editor's content, else the file), or
+ *   - the file has not been written since the note was last clean (mtime;
+ *     typed then undone), disk and editor agree and the cache fits the text.
+ *     A closed note must also be past the point where a save was still due.
+ * Otherwise the rename waits for the 'changed' event that makes it so.
  *
- * 'changed' may never come (e.g. an edit typed and then undone leaves nothing
- * to save), so each wait has ONE fallback check: it runs the rename only if
- * the file matches the editor AND the cache matches that text. Disk == editor
- * alone proves nothing about the cache (indexing can lag the save), so
- * anything else keeps waiting for 'changed'. From then on only a 'changed'
- * carrying exactly that text may finish the wait; any other data (a synced
- * write) abandons it, so it never renames.
+ * 'changed' may never come, so each wait has ONE fallback check (5 s). If the
+ * cache still cannot be trusted, only a 'changed' carrying exactly the text
+ * seen then may finish the wait; any other data abandons it.
  *
- * Every local edit is remembered until its text is indexed, so other renames
- * can ask isCurrent() before trusting the cache.
+ * Synced writes: for a closed note, text other than what was typed never
+ * finishes a wait. For an OPEN note the editor shows the synced text too, so a
+ * synced write that arrives while a rename is pending or waiting can be what
+ * that rename reads; it cannot be told apart from our own save.
  *
  * Keyed by the TFile object, which Obsidian keeps across renames.
  */
@@ -29,6 +31,13 @@ export const INDEX_FALLBACK_MS = 5000;
 interface Entry {
     /** `data` of the latest 'changed' event since the last keystroke. */
     indexed?: string;
+    /** `data` of the latest 'changed' event before that keystroke. */
+    seen?: string;
+    /** mtime at the first keystroke on a clean note: unchanged = never saved. */
+    mtime?: number;
+    /** Editor text and time at the last keystroke. */
+    typed?: string;
+    typedAt: number;
     /** Set while a rename is waiting. */
     done?: () => void;
     abandoned?: () => void;
@@ -85,8 +94,15 @@ export class EditIndexGate {
 
     /** A keystroke: start tracking, forget older indexes, abandon any wait. */
     edited(file: TFile): void {
-        window.clearTimeout(this.entries.get(file)?.timer);
-        this.entries.set(file, {});
+        const old = this.entries.get(file);
+        window.clearTimeout(old?.timer);
+        const typed = this.editorText(file);
+        this.entries.set(file, {
+            mtime: old ? old.mtime : file.stat?.mtime,
+            seen: old?.indexed ?? old?.seen,
+            typed: typed === undefined ? undefined : normalize(typed),
+            typedAt: Date.now(),
+        });
     }
 
     /** metadataCache 'changed'. Ignored for files without a local edit. */
@@ -138,33 +154,57 @@ export class EditIndexGate {
         const entry = this.entries.get(file);
         if (!entry) return true;
         const disk = await this.read(file);
+        if (this.entries.get(file) !== entry) return false;
         const buffer = this.editorText(file);
-        const current = buffer ?? disk;
-        if (this.entries.get(file) !== entry || current === undefined) return false;
-        const indexed = entry.indexed !== undefined && normalize(entry.indexed) === normalize(current);
-        // Nothing unsaved and the cache fits. A closed editor proves nothing:
-        // the disk may still be behind what was typed.
-        const ok =
-            indexed ||
-            (buffer !== undefined &&
-                disk !== undefined &&
-                normalize(disk) === normalize(current) &&
-                cacheMatches(this.cacheOf(file), disk));
+        const recent = Date.now() - entry.typedAt < INDEX_FALLBACK_MS;
+        // Shortly after typing, a closed note must still read what was typed.
+        if (recent && this.otherTextWhileClosed(entry, buffer, disk)) return false;
+        const ok = this.trusted(file, entry, buffer, disk, !recent);
         // Confirmed: forget it, unless a wait still needs the entry.
         if (ok && !entry.done) this.entries.delete(file);
         return ok;
     }
 
+    /** Closed, and the file is not what the user last typed (e.g. synced). */
+    private otherTextWhileClosed(entry: Entry, buffer: string | undefined, disk: string | undefined): boolean {
+        return (
+            buffer === undefined &&
+            disk !== undefined &&
+            entry.typed !== undefined &&
+            normalize(disk) !== entry.typed
+        );
+    }
+
+    private trusted(
+        file: TFile,
+        entry: Entry,
+        buffer: string | undefined,
+        disk: string | undefined,
+        saveNoLongerDue: boolean,
+    ): boolean {
+        const current = buffer ?? disk;
+        if (current === undefined) return false;
+        const text = normalize(current);
+        const is = (data: string | undefined): boolean => data !== undefined && normalize(data) === text;
+        if (is(entry.indexed) || is(entry.seen)) return true;
+        // Never written since it was clean: the cache is of that text.
+        if (disk === undefined || file.stat?.mtime !== entry.mtime) return false;
+        if (buffer === undefined ? !saveNoLongerDue : normalize(disk) !== text) return false;
+        return cacheMatches(this.cacheOf(file), disk);
+    }
+
     private async settleIfCurrent(file: TFile, entry: Entry): Promise<void> {
         const { done, indexed } = entry;
         if (indexed === undefined) return;
-        const current = this.editorText(file) ?? (await this.read(file));
+        const buffer = this.editorText(file);
+        const current = buffer ?? (await this.read(file));
         // A keystroke, cancel or newer 'changed' may have arrived during the read.
         if (this.entries.get(file) !== entry || entry.done !== done || entry.indexed !== indexed) return;
+        if (current === undefined || normalize(indexed) !== normalize(current)) return;
+        const recent = Date.now() - entry.typedAt < INDEX_FALLBACK_MS;
+        if ((done || recent) && this.otherTextWhileClosed(entry, buffer, current)) return;
         // With no wait this just forgets the note (and the text held for it).
-        if (current !== undefined && normalize(indexed) === normalize(current)) {
-            this.settle(file, entry);
-        }
+        this.settle(file, entry);
     }
 
     private async fallback(file: TFile, entry: Entry): Promise<void> {
@@ -173,8 +213,15 @@ export class EditIndexGate {
         if (this.entries.get(file) !== entry || entry.done !== done || disk === undefined) return;
         const buffer = this.editorText(file);
         if (buffer !== undefined && normalize(buffer) !== normalize(disk)) return;
-        if (cacheMatches(this.cacheOf(file), disk)) this.settle(file, entry);
-        else entry.expected = normalize(disk);
+        if (this.otherTextWhileClosed(entry, buffer, disk)) {
+            const { abandoned } = entry;
+            this.cancel(file);
+            abandoned?.();
+        } else if (this.trusted(file, entry, buffer, disk, true)) {
+            this.settle(file, entry);
+        } else {
+            entry.expected = normalize(disk);
+        }
     }
 
     private settle(file: TFile, entry: Entry): void {

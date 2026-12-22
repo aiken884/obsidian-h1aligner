@@ -445,3 +445,17 @@ describe('raw-content scan: cost and closing sequences', () => {
         expect(extractFirstH1(null, line).h1).toBe(name);
     });
 });
+
+describe('a cache is not believed when a block shows a heading it never reported', () => {
+    const cacheOf = (type: string, end: number): CachedMetadata => ({
+        sections: [{ type, position: { start: { line: 0, col: 0, offset: 0 }, end: { line: 0, col: 0, offset: end } } }],
+    });
+
+    it.each([
+        ['an indented H1 where a heading was', 'heading', ' # Real'],
+        ['an indented H1 in a paragraph', 'paragraph', 'a\n   # Real'],
+        ['an empty heading', 'paragraph', '# #\n# Real'],
+    ])('%s', (_name, type, text) => {
+        expect(extractFirstH1(cacheOf(type, text.length), `${text}\n`).h1).toBe('Real');
+    });
+});

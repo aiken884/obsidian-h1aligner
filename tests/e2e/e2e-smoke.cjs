@@ -277,7 +277,7 @@ function addFile(app, p, content, h1InCache, frontmatter) {
     f.basename = path.basename(p, '.md');
     f.name = path.basename(p);
     f.extension = 'md';
-    f.stat = { ctime: new Date(2026, 0, 15).getTime() };
+    f.stat = { ctime: new Date(2026, 0, 15).getTime(), mtime: 1 };
     const dir = path.dirname(p);
     const parentPath = dir === '.' ? '/' : dir;
     f.parent = {
@@ -1804,7 +1804,8 @@ function addTaggedFile(app, p, h1, body, tagNames) {
         return file;
     };
     // Obsidian's autosave: the disk changes first, the cache is indexed later.
-    const save = (app, file, text) => { app._files.get(file.path).content = text; };
+    // Every write to disk moves the modification time.
+    const save = (app, file, text) => { app._files.get(file.path).content = text; file.stat.mtime += 1; };
     const index = (app, file) => {
         const e = app._files.get(file.path);
         e.cache = { headings: [h1Heading(e.content, e.content.match(/^# (.*)$/m)[1])] };
@@ -1913,6 +1914,7 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     const f40 = editing(t40.app, 'Split', 'Split Ha');
     save(t40.app, f40, '# Split Ha\n');
     index(t40.app, f40); // autosave of the half-typed text
+    t40.app._editors.set(f40.path, '# Split Half\n');
     t40.app._ws['editor-change'](null, { file: f40 }); // one more keystroke
     t40.app._editors.clear(); // no editor to compare with (closing / Canvas embed)
     await sleep(180);
@@ -2177,5 +2179,34 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     assert.equal(f53.path, 'notes/u0.md', 'the earlier record is still there');
     console.log('✓ 53. 改名進行中按 Undo：排在後面執行，紀錄不遺失');
 
-    console.log('\nE2E smoke test: 73/73 scenarios passed（真實 production bundle main.js）');
+    // --- 54: saved, not indexed, and the old H1 still sits at its offsets ---
+    const t54 = await start10();
+    const f54 = addFile(t54.app, 'notes/x.md', '- Foo\n\n# Old\n');
+    t54.app._files.get(f54.path).cache = { headings: [h1Heading('- Foo\n\n# Old\n', 'Old')] };
+    t54.app._editors.set(f54.path, '# Foo\n\n# Old\n');
+    t54.app._activeFile = f54;
+    t54.app._ws['editor-change'](null, { file: f54 });
+    save(t54.app, f54, '# Foo\n\n# Old\n');
+    await sleep(250);
+    assert.deepEqual(t54.app._renameCalls, [], 'the cache is from before the save');
+    index(t54.app, f54);
+    await sleep(40);
+    assert.deepEqual(t54.app._renameCalls, [{ from: 'notes/x.md', to: 'notes/Foo.md' }]);
+    console.log('✓ 54. 已存檔未索引：舊 H1 位置看似相符也不用舊快取');
+
+    // --- 55: leave mode, typed then undone, switched away, synced write soon after ---
+    const t55 = await start10({ renameTrigger: 'leave', fileOpenDebounceMs: 50 });
+    const f55 = typeUndo(t55.app, 'left-behind', SNIPPET, codeCache(SNIPPET, SNIPPET.trimEnd()));
+    const other55 = addFile(t55.app, 'notes/other55.md', 'x\n');
+    t55.app._ws['file-open'](f55);
+    t55.app._editors.clear();
+    t55.app._activeFile = other55;
+    t55.app._ws['file-open'](other55);
+    await sleep(300);
+    syncWrite(t55.app, f55, '# Synced While Away\n');
+    await sleep(5300);
+    assert.deepEqual(t55.app._renameCalls, []);
+    console.log('✓ 55. 筆記關閉後幾秒內的同步寫入不改名');
+
+    console.log('\nE2E smoke test: 75/75 scenarios passed（真實 production bundle main.js）');
 })().catch((e) => { console.error('SMOKE TEST FAILED:', e); process.exit(1); });

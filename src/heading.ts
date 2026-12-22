@@ -213,7 +213,10 @@ function cacheDescribes(cache: CachedMetadata, text: string): boolean {
                 /^(\r?\n|$)/.test(text.slice(end.offset, end.offset + 2));
             if (!framed || section.type in OPAQUE_BLOCKS || section.type === 'comment') return false;
             // No usable H1 was reported, so no block may show one.
-            if (/^#[ \t]+[^\s#]/m.test(block)) return false;
+            // (A list may hold indented `#` lines; elsewhere 1-3 spaces still
+            // make a heading.)
+            const heading = section.type === 'list' ? /^#[ \t]+\S/m : /^ {0,3}#[ \t]+\S/m;
+            if (heading.test(block)) return false;
         }
         from = end.offset;
     }

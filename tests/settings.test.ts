@@ -215,6 +215,16 @@ describe('folder names containing a separator', () => {
         expect(parseIgnoreFolders('say "hi" , x')).toEqual(['say "hi"', 'x']);
     });
 
+    it('curly quotes work the same way', () => {
+        expect(parseIgnoreFolders('“a,b”, “c；d”')).toEqual(['a,b', 'c；d']);
+    });
+
+    it('quotes around a name with no separator are part of the name', () => {
+        const list = ['"foo"', '“a 與 b”', '"a" 與 "b"', 'say "x", y', 'plain'];
+        expect(parseIgnoreFolders(formatFolderList(list))).toEqual(list);
+        expect(parseIgnoreFolders('"foo", "a,b"')).toEqual(['"foo"', 'a,b']);
+    });
+
     it('display then parse gives the same list back', () => {
         const list = ['a,b', 'c;d', 'e，f', 'g；h', ',lead', 'Smith, John', '/', 'plain', '合約、報價', 'end\\'];
         expect(parseIgnoreFolders(formatFolderList(list))).toEqual(list);

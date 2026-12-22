@@ -247,10 +247,12 @@ export function normalizeSettings(raw: unknown): H1AlignerSettings {
 }
 
 /**
- * One entry and its separator. An entry framed by double quotes is literal, so
- * a name may contain separators; a backslash has no special meaning here.
+ * One entry and its separator. An entry framed by double quotes (straight or
+ * curly) around a separator is literal, so a name may contain one; any other
+ * quote, and any backslash, is just part of the name.
  */
-const FOLDER_ENTRY = /\s*(?:"([^"]*)"\s*(?=[,;，；]|$)|([^,;，；]*))(?:[,;，；]|$)/gy;
+const FOLDER_ENTRY =
+    /\s*(?:(?:"([^"]*[,;，；][^"]*)"|“([^“”]*[,;，；][^“”]*)”)\s*(?=[,;，；]|$)|([^,;，；]*))(?:[,;，；]|$)/gy;
 
 /**
  * Parse the folder text fields (ignore / include).
@@ -259,7 +261,7 @@ const FOLDER_ENTRY = /\s*(?:"([^"]*)"\s*(?=[,;，；]|$)|([^,;，；]*))(?:[,;�
  * the vault-root marker.
  */
 export function parseIgnoreFolders(input: string): string[] {
-    return Array.from(input.matchAll(FOLDER_ENTRY), (m) => m[1] ?? m[2])
+    return Array.from(input.matchAll(FOLDER_ENTRY), (m) => m[1] ?? m[2] ?? m[3])
         .map((s) => {
             const trimmed = s.trim();
             if (trimmed === '/' || trimmed === '\\') return '/';
@@ -270,7 +272,9 @@ export function parseIgnoreFolders(input: string): string[] {
 
 /** Text-field form of a stored folder list; parseIgnoreFolders reads it back. */
 export function formatFolderList(folders: string[]): string {
-    return folders.map((f) => (/[,;，；]/.test(f) ? `"${f}"` : f)).join(', ');
+    return folders
+        .map((f) => (!/[,;，；]/.test(f) ? f : f.includes('"') ? `“${f}”` : `"${f}"`))
+        .join(', ');
 }
 
 /** Compare-form for ignore/include entries (`/` stays `/`; leading slashes drop). */

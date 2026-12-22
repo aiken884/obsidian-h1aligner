@@ -41,16 +41,19 @@ function normalize(text: string): string {
 /** A line that could be an H1: ATX `# `, or a Setext `===` underline. */
 const H1_LOOKING_LINE = /^ {0,3}(#([ \t]|$)|=+[ \t]*$)/m;
 
-/** Root blocks whose lines are never headings: how each must still look. */
+/**
+ * Root blocks that both Obsidian and rename-service's raw-content scan read as
+ * holding no heading: how each must still look. `%%` comments are absent on
+ * purpose: that scan does not know them.
+ */
 const OPAQUE_BLOCKS: Record<string, RegExp> = {
     code: /^ {0,3}(`{3,}|~{3,})[^\n]*\n([\s\S]*\n)? {0,3}\1[`~]*[ \t]*$/,
     yaml: /^---[ \t]*\n([\s\S]*\n)?---[ \t]*$/,
-    comment: /^ {0,3}%%[\s\S]*%%[ \t]*$/,
 };
 
 /**
- * `text` without the cached code/frontmatter/comment blocks. A block whose
- * offsets no longer frame such a block (stale cache) is left in.
+ * `text` without the cached code/frontmatter blocks. A block whose offsets no
+ * longer frame such a block (stale cache) is left in.
  */
 function withoutOpaqueBlocks(cache: CachedMetadata, text: string): string {
     let out = '';
@@ -71,7 +74,8 @@ function withoutOpaqueBlocks(cache: CachedMetadata, text: string): string {
 /**
  * Whether `cache` can be the index of `text`, as far as the H1 goes: the
  * cached H1 is still exactly the line(s) at its offsets, or neither has one.
- * A consistency check only — the name always comes from the cache.
+ * A consistency check only. The name comes from the cache or, without a cached
+ * H1, from rename-service's raw-content scan (and the title fallback).
  */
 export function cacheMatches(cache: CachedMetadata | null, text: string): boolean {
     if (!cache) return false;

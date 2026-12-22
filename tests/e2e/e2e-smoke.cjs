@@ -2025,5 +2025,16 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     assert.equal(t45.app._renameCalls.at(-1).to, 'notes/Listed Remote.md');
     console.log('✓ 45. both 模式：復原後的等待不擋同一篇的 file-open 改名');
 
-    console.log('\nE2E smoke test: 65/65 scenarios passed（真實 production bundle main.js）');
+    // --- 46: no H1, a '# ' line inside %% comments, typed then undone: the
+    // raw-content scan does not know %%, so the wait must not be released ---
+    const HIDDEN = '%%\n# hidden\n%%\n';
+    const t46 = await start10();
+    typeUndo(t46.app, 'commented', HIDDEN, {
+        sections: [{ type: 'comment', position: { start: { offset: 0 }, end: { offset: HIDDEN.length - 1 } } }],
+    });
+    await sleep(5300);
+    assert.deepEqual(t46.app._renameCalls, [], 'not renamed from text inside a comment');
+    console.log('✓ 46. %% 註解內的 #：打字後復原不改名');
+
+    console.log('\nE2E smoke test: 66/66 scenarios passed（真實 production bundle main.js）');
 })().catch((e) => { console.error('SMOKE TEST FAILED:', e); process.exit(1); });

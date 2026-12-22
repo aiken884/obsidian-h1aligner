@@ -19,6 +19,7 @@
  * Keyed by the TFile object, which Obsidian keeps across renames.
  */
 import type { CachedMetadata, TFile } from 'obsidian';
+import { blankOpaqueBlocks } from './heading';
 
 export const INDEX_FALLBACK_MS = 5000;
 
@@ -42,36 +43,6 @@ function normalize(text: string): string {
 const H1_LOOKING_LINE = /^ {0,3}(#([ \t]|$)|=+[ \t]*$)/m;
 
 /**
- * Root blocks that both Obsidian and rename-service's raw-content scan read as
- * holding no heading: how each must still look. `%%` comments are absent on
- * purpose: that scan does not know them.
- */
-const OPAQUE_BLOCKS: Record<string, RegExp> = {
-    code: /^ {0,3}(`{3,}|~{3,})[^\n]*\n([\s\S]*\n)? {0,3}\1[`~]*[ \t]*$/,
-    yaml: /^---[ \t]*\n([\s\S]*\n)?---[ \t]*$/,
-};
-
-/**
- * `text` without the cached code/frontmatter blocks. A block whose offsets no
- * longer frame such a block (stale cache) is left in.
- */
-function withoutOpaqueBlocks(cache: CachedMetadata, text: string): string {
-    let out = '';
-    let from = 0;
-    for (const { type, position } of cache.sections ?? []) {
-        const { start, end } = position;
-        const whole =
-            (start.offset === 0 || text[start.offset - 1] === '\n') &&
-            /^(\r?\n|$)/.test(text.slice(end.offset, end.offset + 2));
-        const block = normalize(text.slice(start.offset, end.offset));
-        if (!whole || !OPAQUE_BLOCKS[type]?.test(block)) continue;
-        out += text.slice(from, start.offset);
-        from = end.offset;
-    }
-    return out + text.slice(from);
-}
-
-/**
  * Whether `cache` can be the index of `text`, as far as the H1 goes: the
  * cached H1 is still exactly the line(s) at its offsets, or neither has one.
  * A consistency check only. The name comes from the cache or, without a cached
@@ -81,7 +52,7 @@ export function cacheMatches(cache: CachedMetadata | null, text: string): boolea
     if (!cache) return false;
     const body = text.replace(/^\uFEFF/, '');
     const h1 = cache.headings?.find((h) => h.level === 1 && h.heading.trim());
-    if (!h1) return !H1_LOOKING_LINE.test(normalize(withoutOpaqueBlocks(cache, body)));
+    if (!h1) return !H1_LOOKING_LINE.test(normalize(blankOpaqueBlocks(cache, body)));
     const { start, end } = h1.position;
     return (
         (start.offset === 0 || body[start.offset - 1] === '\n') &&

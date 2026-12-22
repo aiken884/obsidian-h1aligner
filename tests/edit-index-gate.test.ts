@@ -158,19 +158,12 @@ describe('cacheMatches', () => {
         };
     };
 
-    // The raw-content scan (rename-service) does not know %% comments, so a
-    // comment section must not count as "no H1 here".
-    it('does not skip cached comment sections', () => {
-        const block = '%%\n# hidden\n%%';
-        const text = `${block}\n`;
-        expect(cacheMatches({ sections: [section('comment', text, block)] }, text)).toBe(false);
-    });
-
-    it('ignores H1-looking lines inside cached code and frontmatter sections', () => {
+    it('ignores H1-looking lines inside cached code, frontmatter and comment sections', () => {
         for (const [type, block] of [
             ['code', '```sh\n# comment\n```'],
             ['code', '~~~~\n# comment\n~~~~'],
             ['yaml', '---\n# comment\n---'],
+            ['comment', '%%\n# hidden\n%%'],
         ]) {
             const text = `${block}\n\nbody\n`;
             const cache = { sections: [section(type, text, block)] };

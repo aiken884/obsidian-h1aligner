@@ -9,7 +9,8 @@ import type { CachedMetadata } from 'obsidian';
  *     Obsidian's parser normalises both ATX and Setext into the cache.
  *     Empty-after-trim H1s are skipped, matching Strategy B's keep-scanning rule.
  *   - Strategy B (fallback): linear scan of raw markdown when the cache has no
- *     usable H1. ATX `# ` ONLY — Setext NOT parsed manually (per Q1).
+ *     usable H1. ATX `# ` ONLY — Setext NOT parsed manually (per Q1). Lines
+ *     the cache marks as comment/code/frontmatter are skipped.
  *
  * Scan conformance notes (CommonMark):
  *   - A leading UTF-8 BOM is stripped before scanning (Windows tool exports).
@@ -118,6 +119,53 @@ export function extractFrontmatterTitle(
     }
 }
 
+/** Root blocks whose lines are never headings: how each must still look. */
+const OPAQUE_BLOCKS: Record<string, RegExp> = {
+    code: /^ {0,3}(`{3,}|~{3,})[^\n]*\n([\s\S]*\n)? {0,3}\1[`~]*[ \t]*$/,
+    yaml: /^---[ \t]*\n([\s\S]*\n)?---[ \t]*$/,
+    comment: /^ {0,3}%%[\s\S]*%%[ \t]*$/,
+};
+/** An unclosed `%%` comment runs to the end of the file. */
+const COMMENT_OPENER = /^ {0,3}%%/;
+const LIST_OPENER = /^ {0,3}([-*+]|\d{1,9}[.)])[ \t]/;
+
+/**
+ * `text` with the cached code/frontmatter/comment blocks blanked (line breaks
+ * kept). The `%%` syntax is Obsidian's to decide: a block counts only when a
+ * cached section says so and its offsets still frame such a block — a stale
+ * cache blanks nothing. In a list that holds `%%`, the comment is not a
+ * section of its own, so the list's indented lines are blanked (a column-0
+ * heading would have ended the list).
+ */
+export function blankOpaqueBlocks(cache: CachedMetadata | null | undefined, text: string): string {
+    let out = '';
+    let from = 0;
+    for (const { type, position } of cache?.sections ?? []) {
+        const { start, end } = position;
+        const framed =
+            end.offset <= text.length &&
+            (start.offset === 0 || text[start.offset - 1] === '\n') &&
+            /^(\r?\n|$)/.test(text.slice(end.offset, end.offset + 2));
+        if (!framed) continue;
+        const block = text.slice(start.offset, end.offset);
+        const lf = block.replace(/\r\n/g, '\n');
+        let blanked: string;
+        if (
+            OPAQUE_BLOCKS[type]?.test(lf) ||
+            (type === 'comment' && COMMENT_OPENER.test(lf) && text.slice(end.offset).trim() === '')
+        ) {
+            blanked = block.replace(/[^\r\n]/g, '');
+        } else if (type === 'list' && LIST_OPENER.test(lf) && lf.includes('%%')) {
+            blanked = block.replace(/^[ \t].*$/gm, '');
+        } else {
+            continue;
+        }
+        out += text.slice(from, start.offset) + blanked;
+        from = end.offset;
+    }
+    return out + text.slice(from);
+}
+
 export function extractFirstH1(
     cache: CachedMetadata | null | undefined,
     content?: string,
@@ -139,7 +187,7 @@ export function extractFirstH1(
     // Strategy B — linear scan (ATX only, per Q1)
     if (typeof content === 'string' && content.length > 0) {
         const text = content.charCodeAt(0) === 0xfeff ? content.slice(1) : content;
-        const lines = text.split(/\r?\n/);
+        const lines = blankOpaqueBlocks(cache, text).split(/\r?\n/);
         let fence: { char: string; len: number } | null = null;
         let inFrontmatter = false;
 

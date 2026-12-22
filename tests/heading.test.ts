@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import type { CachedMetadata } from 'obsidian';
 import { extractFirstH1, extractFrontmatterTitle, isLockValue, normalizeTitleValue } from '../src/heading';
 
 describe('extractFirstH1', () => {
@@ -287,5 +288,53 @@ describe('extractFrontmatterTitle', () => {
         for (const v of [2025, true, null, ['a'], { x: 1 }, '', '  ']) {
             expect(extractFrontmatterTitle('---\nt\n---\n', parseTo({ title: v }))).toBeNull();
         }
+    });
+});
+
+// metadataCache as measured on Obsidian 1.15.1: [type, start, end] sections,
+// [start, end] of the H1 heading it reported (if any).
+describe('extractFirstH1 and %% comments', () => {
+    const at = (start: number, end: number) => ({
+        start: { line: 0, col: 0, offset: start },
+        end: { line: 0, col: 0, offset: end },
+    });
+    const cacheOf = (sections: [string, number, number][], h1?: [string, number, number]): CachedMetadata => ({
+        sections: sections.map(([type, s, e]) => ({ type, position: at(s, e) })),
+        ...(h1 ? { headings: [{ level: 1, heading: h1[0], position: at(h1[1], h1[2]) }] } : {}),
+    });
+
+    const cases: [string, string, CachedMetadata, string | null][] = [
+        ['A closed comment', '%%\n# hidden\n%%\n', cacheOf([['comment', 0, 14]]), null],
+        ['B comment then H1', 'text\n\n%%\n# hidden\n%%\n\n# Real', cacheOf([['paragraph', 0, 4], ['comment', 6, 20], ['heading', 22, 28]], ['Real', 22, 28]), 'Real'],
+        ['C one-line comment', '%% one line %%\n# Real', cacheOf([['paragraph', 0, 14], ['heading', 15, 21]], ['Real', 15, 21]), 'Real'],
+        ['D unclosed comment', '%%timeit\n\n# Real', cacheOf([['comment', 0, 16]]), null],
+        ['D unclosed, final newline', '%%timeit\n\n# Real\n', cacheOf([['comment', 0, 16]]), null],
+        // Obsidian's own reading: a mid-line %% opens nothing.
+        ['E mid-line %%', 'text %%\n# hidden\n%%\n\n# Real', cacheOf([['paragraph', 0, 7], ['heading', 8, 16], ['comment', 17, 27]], ['hidden', 8, 16]), 'hidden'],
+        ['F indented %% is code', 'text\n\n    %%\n\n# Real', cacheOf([['paragraph', 0, 4], ['code', 6, 12], ['heading', 14, 20]], ['Real', 14, 20]), 'Real'],
+        ['G two pairs', '%%a%% b %%\n# Real', cacheOf([['paragraph', 0, 10], ['heading', 11, 17]], ['Real', 11, 17]), 'Real'],
+        ['H comment in a list', '- item\n\n  %%\n  # hidden\n  %%\n', cacheOf([['list', 0, 28]]), null],
+        ['I comment in a quote', '> %%\n> # hidden\n> %%\n', cacheOf([['blockquote', 0, 20]]), null],
+        ['J %% inside code', '```\n%%\n```\n\n# Real', cacheOf([['code', 0, 10], ['heading', 12, 18]], ['Real', 12, 18]), 'Real'],
+    ];
+    it.each(cases)('%s', (_name, text, cache, h1) => {
+        expect(extractFirstH1(cache, text).h1).toBe(h1);
+    });
+
+    it('CRLF offsets frame the same comment', () => {
+        expect(extractFirstH1(cacheOf([['comment', 0, 16]]), '%%\r\n# hidden\r\n%%\r\n').h1).toBeNull();
+    });
+
+    it('a stale section hides nothing', () => {
+        const stale = cacheOf([['comment', 0, 14]]);
+        expect(extractFirstH1(stale, 'intro\n# Typed\nmore text\n').h1).toBe('Typed');
+        expect(extractFirstH1(stale, '%%\nx\n%%\n\n# Typed\nmore\n').h1).toBe('Typed');
+        // A column-0 heading ends a list: never part of it.
+        expect(extractFirstH1(cacheOf([['list', 0, 16]]), '- %% a\n# Typed\n').h1).toBe('Typed');
+    });
+
+    it('without a cache the raw-content scan is unchanged', () => {
+        expect(extractFirstH1(null, '%% one line %%\n# Real').h1).toBe('Real');
+        expect(extractFirstH1({}, 'text\n# Typed\n').h1).toBe('Typed');
     });
 });

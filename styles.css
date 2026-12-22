@@ -111,8 +111,18 @@
 .h1aligner-buttons {
     margin-top: 1em;
     display: flex;
+    flex-wrap: wrap;
     gap: 0.5em;
     justify-content: flex-end;
+}
+
+/* Phone widths: a long label wraps inside its button instead of overflowing
+   the modal (Obsidian buttons default to a fixed height and nowrap). */
+.h1aligner-buttons > button {
+    max-width: 100%;
+    height: auto;
+    min-height: var(--input-height);
+    white-space: normal;
 }
 
 .h1aligner-preview {

@@ -1758,5 +1758,20 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     folderModal9.close();
     console.log('✓ 31. 開啟 title 設定會讓已開啟的批次預覽與資料夾預覽失效（Apply 被拒）');
 
-    console.log('\nE2E smoke test: 51/51 scenarios passed（真實 production bundle main.js）');
+    // --- 32: H1 edited in the editor, debounce fires before the autosave: disk AND cache still old ---
+    const app10 = makeFakeApp();
+    const plugin10 = new PluginClass(app10, { id: 'heading-aligner' });
+    plugin10._data = { onboardingShown: true, renameTrigger: 'edit', editDebounceMs: 100 };
+    plugin10.onload();
+    await sleep(80);
+    const f10 = addFile(app10, 'notes/h1-old.md', '# H1 Old\n', 'H1 Old');
+    app10._editors = new Map([['notes/h1-old.md', '# H1 Old!\n']]);
+    app10._activeFile = f10;
+    app10._ws['editor-change'](null, { file: f10 });
+    await sleep(180);
+    assert.deepEqual(app10._renameCalls, [{ from: 'notes/h1-old.md', to: 'notes/H1 Old!.md' }], 'editor buffer H1 beats stale disk and stale cache');
+    assert.equal(app10._files.get('notes/H1 Old!.md').content, '# H1 Old\n', 'no content written');
+    console.log('✓ 32. edit 觸發：快取與磁碟仍是舊 H1、編輯器緩衝區是新 H1 → 用新 H1 改名');
+
+    console.log('\nE2E smoke test: 52/52 scenarios passed（真實 production bundle main.js）');
 })().catch((e) => { console.error('SMOKE TEST FAILED:', e); process.exit(1); });

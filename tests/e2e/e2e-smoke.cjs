@@ -2141,10 +2141,10 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     const f51 = addFile(t51.app, 'notes/caseonly.md', '# CaseOnly\n', 'CaseOnly');
     t51.app._activeFile = f51;
     run50(t51.app, t51.plugin, 'rename-active-file-from-h1');
-    await sleep(60);
+    await sleep(1300); // two steps of at least 500 ms each
     assert.equal(f51.path, 'notes/CaseOnly.md');
     run50(t51.app, t51.plugin, 'undo-last-rename');
-    await sleep(60);
+    await sleep(1300); // two steps of at least 500 ms each
     assert.equal(f51.path, 'notes/caseonly.md');
     assert.equal(t51.app._files.size, 1);
     console.log('✓ 51. 只改大小寫的改名與 Undo 在不分大小寫的儲存區成功');

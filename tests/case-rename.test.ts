@@ -97,8 +97,8 @@ describe('renameKeepingCase', () => {
  * vault.rename queues a check of the OLD path, and if something on disk then
  * answers to it (any casing) the old entry is indexed again — a ghost.
  */
-function watched(opts: { delay?: number; raw?: boolean; queue?: boolean; refuseTo?: string } = {}) {
-    const { delay = 20, raw = true, queue = true, refuseTo } = opts;
+function watched(opts: { delay?: number; raw?: boolean; queue?: boolean; refuseTo?: string; saveEventAt?: number } = {}) {
+    const { delay = 20, raw = true, queue = true, refuseTo, saveEventAt } = opts;
     let disk = 'caseonly.md';
     const index = new Set([disk]);
     const file = { path: disk };
@@ -113,6 +113,12 @@ function watched(opts: { delay?: number; raw?: boolean; queue?: boolean; refuseT
         index.delete(from);
         index.add(to);
         f.path = to;
+        // A late report of an earlier SAVE of the same path: nothing to undo.
+        if (saveEventAt !== undefined && from === 'caseonly.md') {
+            window.setTimeout(() => {
+                for (const cb of [...listeners.values()]) cb(from);
+            }, saveEventAt);
+        }
         window.setTimeout(() => {
             work = work.then(() => {
                 if (disk.toLowerCase() === from.toLowerCase()) index.add(from);
@@ -159,6 +165,12 @@ describe('case-only rename with a late file watcher', () => {
         expect([...s.index]).toEqual(['CaseOnly.md']);
         expect(s.listeners.size).toBe(0);
         expect(Notice.shown).toEqual([]);
+    });
+
+    it.each([20, 60])('a late save event does not stand in for the rename event (%i ms)', async (delay) => {
+        const s = watched({ saveEventAt: 5, delay });
+        expect(await run(s)).toBe('ok');
+        expect([...s.index]).toEqual(['CaseOnly.md']);
     });
 
     it('goes on after a second without the event', async () => {

@@ -23,7 +23,7 @@ import { foldName } from './tag-mover';
 
 /** How long to wait for 'raw' before going on. */
 const EVENT_TIMEOUT_MS = 1000;
-/** Used instead when there is no adapter queue (measured safe from 100 ms). */
+/** Least wait per step, and all of it without a queue (measured safe from 100 ms). */
 const SETTLE_DELAY_MS = 500;
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -49,7 +49,9 @@ async function renameAndSettle(app: App, file: TFile, to: string): Promise<void>
     });
     try {
         await app.vault.rename(file, to);
-        await Promise.race([reported, sleep(EVENT_TIMEOUT_MS)]);
+        // The floor as well: a late 'raw' of an earlier save of this path must
+        // not stand in for the rename's own.
+        await Promise.all([sleep(SETTLE_DELAY_MS), Promise.race([reported, sleep(EVENT_TIMEOUT_MS)])]);
         await adapter.queue(async () => undefined);
     } finally {
         events.offref(ref);

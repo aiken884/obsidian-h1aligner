@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { Notice } from './obsidian-stub';
 import { renameKeepingCase } from '../src/case-rename';
 
 /**
@@ -27,7 +28,10 @@ function store(
     };
     const app = {
         fileManager: { renameFile: (f: { path: string }, to: string) => move('links', f, to) },
-        vault: { rename: (f: { path: string }, to: string) => move('vault', f, to) },
+        vault: {
+            rename: (f: { path: string }, to: string) => move('vault', f, to),
+            getAbstractFileByPath: () => null,
+        },
     };
     return { app: app as any, file: file as any, files, calls };
 }
@@ -85,5 +89,101 @@ describe('renameKeepingCase', () => {
         const s = store(['caseonly.md'], (from) => from.startsWith('h1aligner-tmp-'));
         await expect(renameKeepingCase(s.app, s.file, 'CaseOnly.md')).rejects.toThrow(/h1aligner-tmp-/);
         expect([...s.files][0]).toMatch(/^h1aligner-tmp-/);
+    });
+});
+
+/**
+ * Android storage (ignores case) with a file watcher that reports late: each
+ * vault.rename queues a check of the OLD path, and if something on disk then
+ * answers to it (any casing) the old entry is indexed again — a ghost.
+ */
+function watched(opts: { delay?: number; raw?: boolean; queue?: boolean; refuseTo?: string } = {}) {
+    const { delay = 20, raw = true, queue = true, refuseTo } = opts;
+    let disk = 'caseonly.md';
+    const index = new Set([disk]);
+    const file = { path: disk };
+    const listeners = new Map<object, (path: string) => void>();
+    let work: Promise<unknown> = Promise.resolve();
+    const move = async (f: { path: string }, to: string) => {
+        const from = f.path;
+        if (from.toLowerCase() === to.toLowerCase() || to === refuseTo) {
+            throw new Error('Destination file already exists!');
+        }
+        disk = to;
+        index.delete(from);
+        index.add(to);
+        f.path = to;
+        window.setTimeout(() => {
+            work = work.then(() => {
+                if (disk.toLowerCase() === from.toLowerCase()) index.add(from);
+            });
+            if (raw) for (const cb of [...listeners.values()]) cb(from);
+        }, delay);
+    };
+    const app = {
+        fileManager: { renameFile: move },
+        vault: {
+            rename: move,
+            on(name: string, cb: (path: string) => void) {
+                const ref = { name };
+                if (name === 'raw') listeners.set(ref, cb);
+                return ref;
+            },
+            offref: (ref: object) => listeners.delete(ref),
+            getAbstractFileByPath: (p: string) => (index.has(p) ? (p === file.path ? file : { path: p }) : null),
+            adapter: queue ? { queue: async (fn: () => Promise<void>) => { await work; await fn(); } } : {},
+        },
+    };
+    return { app: app as any, file: file as any, index, listeners };
+}
+
+describe('case-only rename with a late file watcher', () => {
+    beforeEach(() => {
+        vi.useFakeTimers();
+        Notice.shown.length = 0;
+    });
+    afterEach(() => vi.useRealTimers());
+
+    async function run(s: ReturnType<typeof watched>) {
+        const done = renameKeepingCase(s.app, s.file, 'CaseOnly.md').then(() => 'ok', (e: Error) => e.message);
+        await vi.advanceTimersByTimeAsync(10_000);
+        return done;
+    }
+
+    it.each([
+        ['the raw event', {}],
+        ['a fixed delay when there is no adapter queue', { queue: false, delay: 400 }],
+    ])('waits for %s before the second step, so no ghost appears', async (_name, opts) => {
+        const s = watched(opts);
+        expect(await run(s)).toBe('ok');
+        expect([...s.index]).toEqual(['CaseOnly.md']);
+        expect(s.listeners.size).toBe(0);
+        expect(Notice.shown).toEqual([]);
+    });
+
+    it('goes on after a second without the event', async () => {
+        const s = watched({ raw: false });
+        expect(await run(s)).toBe('ok');
+        expect(s.file.path).toBe('CaseOnly.md');
+        expect(s.listeners.size).toBe(0);
+    });
+
+    it('a ghost that shows up anyway is reported and left alone', async () => {
+        const s = watched({ raw: false, delay: 1500 });
+        // The event arrives after the second step, before the check.
+        const late = renameKeepingCase(s.app, s.file, 'CaseOnly.md');
+        await vi.advanceTimersByTimeAsync(10_000);
+        await late;
+        expect([...s.index].sort()).toEqual(['CaseOnly.md', 'caseonly.md']);
+        expect(Notice.shown).toHaveLength(1);
+        expect(Notice.shown[0]).toContain('caseonly.md');
+    });
+
+    it('a failed second step is restored and the listeners are removed', async () => {
+        const s = watched({ refuseTo: 'CaseOnly.md' });
+        expect(await run(s)).toContain('already exists');
+        expect(s.file.path).toBe('caseonly.md');
+        expect([...s.index]).toEqual(['caseonly.md']);
+        expect(s.listeners.size).toBe(0);
     });
 });

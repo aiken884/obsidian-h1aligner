@@ -25,3 +25,11 @@ export function parseYaml(text: string): unknown {
     }
     return out;
 }
+
+/** Records what would have been shown. */
+export class Notice {
+    static readonly shown: string[] = [];
+    constructor(message: string) {
+        Notice.shown.push(message);
+    }
+}

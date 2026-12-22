@@ -2127,7 +2127,13 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     const t51 = await start10({ renameTrigger: 'manual' });
     const real51 = t51.app.fileManager.renameFile;
     // The temporary-name steps go through vault.rename (no link updater).
-    t51.app.vault.rename = async (file, to) => { await real51(file, to); };
+    t51.app.vault.rename = async (file, to) => {
+        const from = file.path;
+        await real51(file, to);
+        setTimeout(() => t51.app._vault.raw?.(from), 5);
+    };
+    t51.app.vault.offref = () => {};
+    t51.app.vault.adapter = { queue: async (task) => task() };
     t51.app.fileManager.renameFile = async (file, to) => {
         if (file.path.toLowerCase() === to.toLowerCase()) throw new Error('Destination file already exists!');
         await real51(file, to);

@@ -53,7 +53,7 @@ Designed for people who care more about predictability than magic.
 
 ### Engineered like it matters
 
-H1Aligner is built with the level of care you'd expect from a tool that touches every filename in your vault. It ships with **642 automated tests** (including property-based fuzzing of the sanitiser and the experimental tag-mover across thousands of random inputs each), **75 end-to-end scenarios** driven against the real production bundle, mutation testing on the highest-risk logic to verify the tests actually catch regressions (not just execute the code), and continuous integration on every push to `main` and every pull request. It is verified on desktop and mobile, localised in **English, Traditional Chinese and Japanese** following your Obsidian language setting, and it is free and open source, MIT-licensed.
+H1Aligner is built with the level of care you'd expect from a tool that touches every filename in your vault. It ships with **647 automated tests** (including property-based fuzzing of the sanitiser and the experimental tag-mover across thousands of random inputs each), **75 end-to-end scenarios** driven against the real production bundle, mutation testing on the highest-risk logic to verify the tests actually catch regressions (not just execute the code), and continuous integration on every push to `main` and every pull request. It is verified on desktop and mobile, localised in **English, Traditional Chinese and Japanese** following your Obsidian language setting, and it is free and open source, MIT-licensed.
 
 ---
 
@@ -153,7 +153,7 @@ Backlinks update automatically because the plugin uses `app.fileManager.renameFi
 
 ## Behaviour notes
 
-**Case-only renames are intentional.** On case-insensitive, case-preserving filesystems (NTFS, APFS), `linker.md` with `# Linker` becomes `Linker.md` on the next trigger. Filename casing is part of the alignment contract; turn it off in settings if you prefer a still file tree. Where the storage refuses such a rename (seen on Android), the note goes through a temporary name; links to it are then not rewritten and keep the old casing in their text (they still resolve, since Obsidian ignores case when following a link).
+**Case-only renames are intentional.** On case-insensitive, case-preserving filesystems (NTFS, APFS), `linker.md` with `# Linker` becomes `Linker.md` on the next trigger. Filename casing is part of the alignment contract; turn it off in settings if you prefer a still file tree. Where the storage refuses such a rename (seen on Android), the note goes through a temporary name; links to it are then not rewritten and keep the old casing in their text (they still resolve, since Obsidian ignores case when following a link). On Android the old name can, rarely, stay behind as a leftover entry; the plugin then says so. **Do not delete that entry** (it deletes the note): restart Obsidian and it is gone.
 
 **Unsaved typing is never used.** Obsidian saves and indexes about 2 seconds after you stop typing; until then a note is not renamed from its old H1 (manual, open and leave wait; previews say it is not indexed yet).
 
@@ -198,7 +198,7 @@ Requires Obsidian 1.13.0+. Works on desktop and mobile (`isDesktopOnly: false`, 
 npm run dev            # watch-mode build
 npm run build          # type-check + production build
 npm run lint           # official obsidianmd eslint ruleset (community-scan clean)
-npm test               # 642 unit tests (vitest, incl. property-based)
+npm test               # 647 unit tests (vitest, incl. property-based)
 npm run test:coverage  # + v8 coverage report
 npm run test:e2e       # 75 E2E scenarios against the built bundle
 npm run test:mutation  # Stryker mutation testing (src/tag-mover.ts) — see docs/mutation-testing-tag-mover.md

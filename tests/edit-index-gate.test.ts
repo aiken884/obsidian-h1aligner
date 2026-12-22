@@ -165,6 +165,28 @@ describe('EditIndexGate', () => {
             expect(done).not.toHaveBeenCalled();
         });
 
+        it('an older match does not count once a newer text has been indexed', async () => {
+            const f = saved();
+            const type = (text: string) => { buffer = text; gate.edited(f); };
+            const save = (text: string) => { disk = text; f.stat.mtime += 1; };
+            type('# Ne\n');
+            save('# Ne\n');
+            type('# New\n');
+            gate.indexed(f, '# Ne\n'); // late index of the first save
+            save('# New\n');
+            type('# Ne\n'); // undone before that save is indexed
+            cache = cacheFor('# New\n');
+            gate.indexed(f, '# New\n');
+            save('# Ne\n'); // saved, not indexed: the cache still says New
+            expect(await gate.isCurrent(f)).toBe(false);
+            await gate.whenIndexed(f, done);
+            expect(done).not.toHaveBeenCalled();
+            cache = cacheFor('# Ne\n');
+            gate.indexed(f, '# Ne\n');
+            await flush();
+            expect(done).toHaveBeenCalledTimes(1);
+        });
+
         it('unless that very text was indexed before the last keystroke (then undone)', async () => {
             const f = saved();
             buffer = '# New\n';

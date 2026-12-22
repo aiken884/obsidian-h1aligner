@@ -186,7 +186,7 @@ export class EditIndexGate {
         if (current === undefined) return false;
         const text = normalize(current);
         const is = (data: string | undefined): boolean => data !== undefined && normalize(data) === text;
-        if (is(entry.indexed) || is(entry.seen)) return true;
+        if (is(entry.indexed ?? entry.seen)) return true; // the newest index only
         // Never written since it was clean: the cache is of that text.
         if (disk === undefined || file.stat?.mtime !== entry.mtime) return false;
         if (buffer === undefined ? !saveNoLongerDue : normalize(disk) !== text) return false;

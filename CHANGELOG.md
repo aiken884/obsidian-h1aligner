@@ -3,7 +3,7 @@
 Published on the Obsidian Community Plugins directory; versioning follows SemVer.
 
 ## Unreleased
-Fixes around the edit trigger, names taken from the wrong place, case-only renames and the folder lists, with one rule throughout: not renaming is better than renaming wrongly. Unit tests: 554 → 641; E2E scenarios: 63 → 75. Not yet verified on a device.
+Fixes around the edit trigger, names taken from the wrong place, case-only renames and the folder lists, with one rule throughout: not renaming is better than renaming wrongly. Unit tests: 554 → 642; E2E scenarios: 63 → 75. Not yet verified on a device.
 
 - **Behavior change**: in **Ignore folders** and **Include only these folders**, the enumeration comma `、` no longer separates entries, so a folder such as `合約、報價` can be listed. Separate entries with commas or semicolons (half-width or full-width). Lists already saved are not re-read or changed; if you typed a list with `、` before, it was saved as separate entries and still is. If a folder name containing `、` was split that way, type it again. If you hand-edited `data.json` or relied on `、` for new input, use a comma instead.
 - **Behavior change**: after you type in a note, no command or trigger uses it until Obsidian has saved and indexed that text (about 2 seconds). The manual command, opening and leaving the note wait and then rename (typing again cancels the wait); **Explain this note** and the batch and folder previews report it as not indexed yet.

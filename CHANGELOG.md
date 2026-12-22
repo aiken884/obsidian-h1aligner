@@ -2,6 +2,9 @@
 
 Published on the Obsidian Community Plugins directory; versioning follows SemVer.
 
+## Unreleased
+- **Maintenance**: type checking now runs on TypeScript 7 (`@typescript/native`, an alias of `typescript`); linting and other tools that need the TypeScript API stay on TypeScript 6 through the official `@typescript/typescript6` package installed as `typescript`. No effect on the published artifacts.
+
 ## 0.14.1 — 2026-12-22
 Fixes around the edit trigger, names taken from the wrong place, case-only renames and the folder lists, with one rule throughout: not renaming is better than renaming wrongly. Unit tests: 554 → 649; E2E scenarios: 63 → 75. Verified on macOS, Windows, an iPhone and an Android emulator (changed paths only, see `docs/MOBILE-TESTING.md`); not on a physical Android phone.
 

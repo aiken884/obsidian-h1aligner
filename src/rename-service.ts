@@ -321,14 +321,10 @@ export class RenameService {
                 }
             }
 
-            // An open editor's buffer is the only current source: on the edit
-            // trigger the debounce fires before Obsidian's autosave, so both
-            // metadataCache AND the disk still hold the previous H1 / title.
-            // It costs no I/O. Note not open: cache first, then the file.
-            const buffer = this.getEditorContent(file);
-            let content = buffer;
+            // Extract H1 — cache first, fall back to file read.
             // "Usable" mirrors extractFirstH1's Strategy A: a level-1 heading
             // whose text is non-empty after trim.
+            let content: string | undefined;
             const cacheHasUsableH1 = Boolean(
                 cache && cache.headings && cache.headings.some(
                     (h) =>
@@ -343,35 +339,40 @@ export class RenameService {
             // "cache has a usable H1" is NOT a valid proxy for "frontmatter
             // is fresh" — OR whenever the cache lacks a usable H1 (Strategy B
             // fallback). One read serves both needs.
-            if (buffer === undefined && (settings.skipIfFrontmatterLock || !cacheHasUsableH1)) {
+            if (settings.skipIfFrontmatterLock || !cacheHasUsableH1) {
                 try {
                     // With the title fallback on, a note without a cached H1
                     // may be named from its frontmatter title, which must be
-                    // the file's CURRENT title, so bypass the read cache.
-                    content = settings.useFrontmatterTitle && !cacheHasUsableH1
-                        ? await this.app.vault.read(file)
-                        : await this.app.vault.cachedRead(file);
+                    // the file's CURRENT title. On the edit trigger the
+                    // debounce can fire before Obsidian's autosave, so both
+                    // metadataCache AND the disk still hold the previous
+                    // title: prefer the open editor's buffer, else the disk.
+                    // H1 scan, lock check and title share this one snapshot.
+                    if (settings.useFrontmatterTitle && !cacheHasUsableH1) {
+                        content = this.getEditorContent(file) ?? (await this.app.vault.read(file));
+                    } else {
+                        content = await this.app.vault.cachedRead(file);
+                    }
                 } catch {
                     content = undefined;
                 }
+                // L0 again on raw content: catches a lock just added to
+                // frontmatter that metadataCache hasn't re-indexed yet, as
+                // well as the unpopulated-cache (sync/new-file) window.
+                if (
+                    settings.skipIfFrontmatterLock &&
+                    typeof content === 'string' &&
+                    hasFrontmatterLock(content)
+                ) {
+                    return { skipped: 'locked', newName: null };
+                }
             }
-            // L0 again on raw content: catches a lock just added to
-            // frontmatter that metadataCache hasn't re-indexed yet, as well
-            // as the unpopulated-cache (sync/new-file) window.
-            if (
-                settings.skipIfFrontmatterLock &&
-                typeof content === 'string' &&
-                hasFrontmatterLock(content)
-            ) {
-                return { skipped: 'locked', newName: null };
-            }
-            const extracted = buffer === undefined
-                ? extractFirstH1(cache, content).h1
-                : extractFirstH1(null, buffer, true).h1;
+            const extracted = extractFirstH1(cache, content).h1;
             // Opt-in fallback: only when there is NO usable H1 (an H1 that
             // exists but sanitizes to empty is decided below, never replaced
-            // by the title). Parsed from the raw content above (editor, else
-            // disk), never from metadataCache.
+            // by the title). Parsed from the raw content read above, never
+            // from metadataCache. (Reaching here with no H1 means the cache
+            // had no usable H1, so `content` was read — editor, else disk.)
             const titleName =
                 !extracted && settings.useFrontmatterTitle
                     ? extractFrontmatterTitle(content, parseYaml)

@@ -1,6 +1,7 @@
 import { Notice, Plugin, TFile, TFolder, getLanguage, normalizePath } from 'obsidian';
 import { RenameService, foldName } from './rename-service';
 import { getEditorContent } from './editor-content';
+import { EditIndexGate } from './edit-index-gate';
 import { isLockValue } from './heading';
 import {
     batchSettingsFingerprint,
@@ -61,6 +62,12 @@ export default class H1AlignerPlugin extends Plugin {
      * cancelPendingRenames()/onunload() cancelling everything.
      */
     private readonly pendingRenameSource: Map<string, ActivitySource> = new Map();
+
+    /** Holds edit-triggered renames until metadataCache has the typed text. */
+    private readonly editGate = new EditIndexGate(
+        (file) => getEditorContent(this.app, file),
+        (file) => this.app.vault.read(file),
+    );
 
     /**
      * Last editor-change per file — guards the tag move against firing
@@ -159,6 +166,23 @@ export default class H1AlignerPlugin extends Plugin {
                 const trigger = this.settings.renameTrigger;
                 if (trigger !== 'edit' && trigger !== 'both') return;
                 this.scheduleRename(file, this.settings.editDebounceMs, trigger, 'edit');
+            }),
+        );
+
+        // The edit trigger waits for these (see edit-index-gate.ts). 'changed'
+        // never starts a rename by itself, so synced writes still cannot.
+        this.registerEvent(
+            this.app.metadataCache.on('changed', (file, data) => this.editGate.indexed(file, data)),
+        );
+        // A waiting rename is dropped if the note is renamed or deleted.
+        this.registerEvent(
+            this.app.vault.on('rename', (file, oldPath) => {
+                if (file instanceof TFile) this.dropWaitingRename(file, oldPath);
+            }),
+        );
+        this.registerEvent(
+            this.app.vault.on('delete', (file) => {
+                if (file instanceof TFile) this.dropWaitingRename(file, file.path);
             }),
         );
 
@@ -274,13 +298,21 @@ export default class H1AlignerPlugin extends Plugin {
         for (const n of this.undoNotices) n.hide();
         this.undoNotices.length = 0;
         this.debouncer.cancelAll();
+        this.editGate.cancelAll();
         this.pendingRenameSource.clear();
     }
 
     /** Called by the settings tab when the trigger mode changes. */
     cancelPendingRenames(): void {
         this.debouncer.cancelAll();
+        this.editGate.cancelAll();
         this.pendingRenameSource.clear();
+    }
+
+    private dropWaitingRename(file: TFile, path: string): void {
+        if (!this.editGate.isWaiting(file)) return;
+        this.editGate.cancel(file);
+        this.pendingRenameSource.delete(path);
     }
 
     private scheduleRename(
@@ -309,20 +341,35 @@ export default class H1AlignerPlugin extends Plugin {
             return;
         }
         this.pendingRenameSource.set(path, source);
+        if (source === 'edit') this.editGate.edited(file);
+        // Re-validated at fire time (and again after waiting for the index):
+        // the user may have switched the trigger mode or moved the file out
+        // of scope meanwhile.
+        const stillWanted = (): boolean =>
+            this.settings.renameTrigger === expectedTrigger && this.shouldProcess(file);
+        const run = (indexed: boolean): void => {
+            this.pendingRenameSource.delete(path);
+            if (!indexed || !stillWanted()) return;
+            // 'leave' mode must never touch the note currently being looked
+            // at — the debounce that renames the note just left can still be
+            // pending when the user switches straight back to it (a different
+            // key, so it doesn't cancel this timer).
+            if (source === 'leave' && this.app.workspace.getActiveFile() === file) return;
+            void this.triggerRename(file, /* manual */ false, source);
+        };
         this.debouncer.schedule(
             path,
             () => {
-                this.pendingRenameSource.delete(path);
-                // Re-validate at fire time: the user may have switched the
-                // trigger mode or moved the file out of scope meanwhile.
-                if (this.settings.renameTrigger !== expectedTrigger) return;
-                if (!this.shouldProcess(file)) return;
-                // 'leave' mode must never touch the note currently being
-                // looked at — the debounce that renames the note just left
-                // can still be pending when the user switches straight back
-                // to it (a different key, so it doesn't cancel this timer).
-                if (source === 'leave' && this.app.workspace.getActiveFile() === file) return;
-                void this.triggerRename(file, /* manual */ false, source);
+                if (source !== 'edit') {
+                    run(true);
+                } else if (stillWanted()) {
+                    // pendingRenameSource stays 'edit' while waiting, so a
+                    // file-open in 'both' mode cannot cut in with a stale H1.
+                    void this.editGate.whenIndexed(file, run);
+                } else {
+                    this.editGate.cancel(file);
+                    run(false);
+                }
             },
             delayMs,
         );
@@ -505,6 +552,7 @@ export default class H1AlignerPlugin extends Plugin {
         // the next trigger just reschedules); the raw-content L0 re-check in
         // rename-service.ts remains the last line of defence either way.
         this.debouncer.cancel(file.path);
+        this.editGate.cancel(file);
         this.pendingRenameSource.delete(file.path);
 
         // Decided inside the callback from the REAL frontmatter, never from

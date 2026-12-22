@@ -199,6 +199,7 @@ function makeFakeApp() {
             },
         },
         metadataCache: {
+            on(evt, cb) { wsHandlers['cache:' + evt] = cb; return { evt }; },
             getFileCache(file) { return files.get(file.path)?.cache ?? null; },
         },
         vault: {
@@ -303,6 +304,20 @@ function addFile(app, p, content, h1InCache, frontmatter) {
     }
     app._files.set(p, { file: f, content: body, cache });
     return f;
+}
+
+/**
+ * A local keystroke whose text is already saved and indexed: editor-change,
+ * then the 'changed' event Obsidian sends after the autosave.
+ */
+function typeAndIndex(app, file) {
+    app._ws['editor-change'](null, { file });
+    indexFile(app, file);
+}
+
+/** The autosave + re-index: 'changed' carries the file's current content. */
+function indexFile(app, file) {
+    app._ws['cache:changed'](file, app._files.get(file.path).content, app._files.get(file.path).cache);
 }
 
 /** Change a note's title in its CONTENT only, leaving metadataCache stale. */
@@ -660,9 +675,9 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     plugin.settings.editDebounceMs = 120;
     const fedit = addFile(app, 'notes/editing.md', '# Edited Title\n', 'Edited Title');
     app._activeFile = fedit;
-    app._ws['editor-change'](null, { file: fedit });
+    typeAndIndex(app, fedit);
     await sleep(60);
-    app._ws['editor-change'](null, { file: fedit }); // re-typing resets the timer
+    typeAndIndex(app, fedit); // re-typing resets the timer
     await sleep(60);
     assert.equal(app._renameCalls.filter((c) => c.from === 'notes/editing.md').length, 0, 'debounce still pending');
     await sleep(100);
@@ -670,7 +685,7 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     // trigger switched while a timer is pending → fire-time re-check cancels it
     const fswitch = addFile(app, 'notes/switching.md', '# Switched Away\n', 'Switched Away');
     app._activeFile = fswitch;
-    app._ws['editor-change'](null, { file: fswitch });
+    typeAndIndex(app, fswitch);
     plugin.settings.renameTrigger = 'manual';
     await sleep(200);
     assert.equal(app._renameCalls.filter((c) => c.from === 'notes/switching.md').length, 0, 'pending timer dropped after mode switch');
@@ -684,7 +699,7 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     assert.ok(app._files.has('notes/Both Open.md'), 'both: file-open renames');
     const fboth2 = addFile(app, 'notes/both-edit.md', '# Both Edit\n', 'Both Edit');
     plugin.settings.editDebounceMs = 120;
-    app._ws['editor-change'](null, { file: fboth2 });
+    typeAndIndex(app, fboth2);
     await sleep(250);
     assert.ok(app._files.has('notes/Both Edit.md'), 'both: editor-change renames');
     console.log('✓ 9b. both 模式：開檔與編輯後兩種事件都會改名');
@@ -861,7 +876,7 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     plugin.settings.editDebounceMs = 60;
     const ftagEdit = addTaggedFile(app, 'notes/tag-edit-src.md', 'Tag Edit Target', 'text #keepme here', ['#keepme']);
     app._activeFile = ftagEdit;
-    app._ws['editor-change'](null, { file: ftagEdit });
+    typeAndIndex(app, ftagEdit);
     await sleep(140);
     assert.ok(app._files.has('notes/Tag Edit Target.md'), 'edit trigger still renames by H1');
     const editedEntry = app._files.get('notes/Tag Edit Target.md');
@@ -896,7 +911,7 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     // guard "pass" this test for the wrong reason (elapsed, not enforced).
     plugin.settings.editDebounceMs = 30_000;
     const ftagBatch = addTaggedFile(app, 'batch/tag-guard-src.md', 'Tag Guard Renamed', 'text #halftype here', ['#halftype']);
-    app._ws['editor-change'](null, { file: ftagBatch }); // marks it "just edited" — no rename fires from this alone (trigger is file-open)
+    typeAndIndex(app, ftagBatch); // marks it "just edited" — no rename fires from this alone (trigger is file-open)
     batchCmd.callback();
     await sleep(120);
     const guardApply = [...global.__lastModal.contentEl.walk()].find((e) => e.tag === 'button' && e.text.startsWith('Apply'));
@@ -957,7 +972,7 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     plugin.settings.editDebounceMs = 300;
     plugin.settings.fileOpenDebounceMs = 60;
     const fBothGuard = addFile(app, 'notes/both-guard.md', '# Both Guard Renamed\n', 'Both Guard Renamed');
-    app._ws['editor-change'](null, { file: fBothGuard }); // mid-edit: schedules a 300ms edit-sourced rename
+    typeAndIndex(app, fBothGuard); // mid-edit: schedules a 300ms edit-sourced rename
     await sleep(40);
     app._ws['file-open'](fBothGuard); // refocus / second pane on the SAME file, still mid-edit
     await sleep(100); // > fileOpenDebounceMs (60ms) but well under editDebounceMs (300ms)
@@ -1130,7 +1145,7 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     const cmd5 = plugin5._commands.find((c) => c.id === 'rename-active-file-from-h1');
 
     const fOrphan = addFile(app5, 'notes/orphan-src.md', '# Orphan Target\n', 'Orphan Target');
-    app5._ws['editor-change'](null, { file: fOrphan }); // schedules a 150ms edit-sourced rename keyed by 'notes/orphan-src.md'
+    typeAndIndex(app5, fOrphan); // schedules a 150ms edit-sourced rename keyed by 'notes/orphan-src.md'
     await sleep(50); // well before the 150ms debounce fires
 
     // Simulate the file being renamed out from under the pending debounce —
@@ -1666,13 +1681,13 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     const fEdit8 = addFile(app8, 'notes/edit-title.md', 'body\n', null, { title: 'Edited Via Title' });
     app8._activeFile = fEdit8;
     const callsBeforeEdit8 = app8._renameCalls.length;
-    app8._ws['editor-change'](null, { file: fEdit8 });
+    typeAndIndex(app8, fEdit8);
     await sleep(40);
     assert.equal(app8._renameCalls.length, callsBeforeEdit8, 'debounce still pending');
     await sleep(120);
     assert.deepEqual(app8._renameCalls.at(-1), { from: 'notes/edit-title.md', to: 'notes/Edited Via Title.md' }, 'edit trigger renames from the title');
     assert.equal(app8._renameCalls.length, callsBeforeEdit8 + 1, 'exactly one rename');
-    app8._ws['editor-change'](null, { file: app8._files.get('notes/Edited Via Title.md').file });
+    typeAndIndex(app8, app8._files.get('notes/Edited Via Title.md').file);
     await sleep(160);
     assert.equal(app8._renameCalls.length, callsBeforeEdit8 + 1, 'a second edit is idempotent (same-name), no rename loop');
     // freshness (design §5/§7, Mac #22): the title is read from the file's CURRENT content, so a
@@ -1681,22 +1696,23 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     const callsBeforeOrder8 = app8._renameCalls.length;
     const fOrder8 = addFile(app8, 'notes/order-a.md', 'body\n', null, { title: 'Order Old' });
     app8._activeFile = fOrder8;
-    app8._ws['editor-change'](null, { file: fOrder8 });
+    typeAndIndex(app8, fOrder8);
     await sleep(40);
     setContentTitle(app8, 'notes/order-a.md', 'Order Fresh'); // cache NOT updated: stale 'Order Old'
+    indexFile(app8, fOrder8);
     await sleep(140);
     assert.deepEqual(app8._renameCalls.at(-1), { from: 'notes/order-a.md', to: 'notes/Order Fresh.md' }, 'stale cache + fresh content at the debounce → the content title is used');
     assert.equal(app8._renameCalls.length, callsBeforeOrder8 + 1, 'exactly one rename for the stale-cache note');
     // the cache catches up later: nothing more to do (same-name), no second rename
     app8._files.get('notes/Order Fresh.md').cache.frontmatter.title = 'Order Fresh';
-    app8._ws['editor-change'](null, { file: app8._files.get('notes/Order Fresh.md').file });
+    typeAndIndex(app8, app8._files.get('notes/Order Fresh.md').file);
     await sleep(160);
     assert.equal(app8._renameCalls.length, callsBeforeOrder8 + 1, 'cache catching up causes no extra rename (same-name)');
     // the cache is ahead of / different from the content: the content decides
     const fOrder8b = addFile(app8, 'notes/order-b.md', 'body\n', null, { title: 'Order Content' });
     app8._files.get('notes/order-b.md').cache.frontmatter.title = 'Order Cache Only';
     app8._activeFile = fOrder8b;
-    app8._ws['editor-change'](null, { file: fOrder8b });
+    typeAndIndex(app8, fOrder8b);
     await sleep(140);
     assert.deepEqual(app8._renameCalls.at(-1), { from: 'notes/order-b.md', to: 'notes/Order Content.md' }, 'content title wins over a different cached title');
     // Real Mac #22 timeline: the debounce fires BEFORE the autosave, so disk AND cache still hold
@@ -1707,13 +1723,17 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     const callsBeforeC8 = app8._renameCalls.length;
     app8._ws['editor-change'](null, { file: fOrder8c });
     await sleep(140);
-    assert.deepEqual(app8._renameCalls.at(-1), { from: 'notes/order-c.md', to: 'notes/Buffer New.md' }, 'open editor buffer (new) beats stale disk and stale cache');
+    assert.equal(app8._renameCalls.length, callsBeforeC8, 'waits for the autosave to be indexed');
+    setContentTitle(app8, 'notes/order-c.md', 'Buffer New'); // autosave (cache object left stale)
+    indexFile(app8, fOrder8c);
+    await sleep(20);
+    assert.deepEqual(app8._renameCalls.at(-1), { from: 'notes/order-c.md', to: 'notes/Buffer New.md' }, 'the typed title is used once it is saved and indexed');
     assert.equal(app8._renameCalls.length, callsBeforeC8 + 1, 'exactly one rename');
     // not open in an editor: falls back to the disk content
     app8._editors = new Map();
     const fOrder8d = addFile(app8, 'notes/order-d.md', 'body\n', null, { title: 'Disk Title' });
     app8._activeFile = fOrder8d;
-    app8._ws['editor-change'](null, { file: fOrder8d });
+    typeAndIndex(app8, fOrder8d);
     await sleep(140);
     assert.deepEqual(app8._renameCalls.at(-1), { from: 'notes/order-d.md', to: 'notes/Disk Title.md' }, 'not open in an editor → disk content');
     console.log('✓ 30. frontmatter title fallback：預設關閉；設定保存；Explain 標明來源；手動與 edit 觸發都只改名一次；H1 優先；陣列 title 不採用');
@@ -1758,20 +1778,121 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     folderModal9.close();
     console.log('✓ 31. 開啟 title 設定會讓已開啟的批次預覽與資料夾預覽失效（Apply 被拒）');
 
-    // --- 32: H1 edited in the editor, debounce fires before the autosave: disk AND cache still old ---
-    const app10 = makeFakeApp();
-    const plugin10 = new PluginClass(app10, { id: 'heading-aligner' });
-    plugin10._data = { onboardingShown: true, renameTrigger: 'edit', editDebounceMs: 100 };
-    plugin10.onload();
-    await sleep(80);
-    const f10 = addFile(app10, 'notes/h1-old.md', '# H1 Old\n', 'H1 Old');
-    app10._editors = new Map([['notes/h1-old.md', '# H1 Old!\n']]);
-    app10._activeFile = f10;
-    app10._ws['editor-change'](null, { file: f10 });
-    await sleep(180);
-    assert.deepEqual(app10._renameCalls, [{ from: 'notes/h1-old.md', to: 'notes/H1 Old!.md' }], 'editor buffer H1 beats stale disk and stale cache');
-    assert.equal(app10._files.get('notes/H1 Old!.md').content, '# H1 Old\n', 'no content written');
-    console.log('✓ 32. edit 觸發：快取與磁碟仍是舊 H1、編輯器緩衝區是新 H1 → 用新 H1 改名');
+    // --- 32+: the edit debounce fires BEFORE the autosave (real timeline:
+    // editor-change → [debounce] → modify → metadataCache 'changed') ---
+    const start10 = async (settings) => {
+        const app = makeFakeApp();
+        const plugin = new PluginClass(app, { id: 'heading-aligner' });
+        plugin._data = { onboardingShown: true, renameTrigger: 'edit', editDebounceMs: 100, ...settings };
+        plugin.onload();
+        await sleep(80);
+        app._editors = new Map();
+        return { app, plugin };
+    };
+    // A note "H1 Old.md" being edited: the buffer is ahead of disk and cache.
+    const editing = (app, name, typed) => {
+        const file = addFile(app, `notes/${name}.md`, `# ${name}\n`, name);
+        app._editors.set(file.path, `# ${typed}\n`);
+        app._activeFile = file;
+        app._ws['editor-change'](null, { file });
+        return file;
+    };
+    // Obsidian's autosave: the disk changes first, the cache is indexed later.
+    const save = (app, file, text) => { app._files.get(file.path).content = text; };
+    const index = (app, file) => {
+        const e = app._files.get(file.path);
+        e.cache = { headings: [{ level: 1, heading: e.content.match(/^# (.*)$/m)[1] }] };
+        indexFile(app, file);
+    };
 
-    console.log('\nE2E smoke test: 52/52 scenarios passed（真實 production bundle main.js）');
+    const t32 = await start10();
+    const f32 = editing(t32.app, 'H1 Old', 'H1 New');
+    await sleep(180);
+    assert.equal(t32.app._renameCalls.length, 0, 'no rename from the stale cached H1');
+    save(t32.app, f32, '# H1 New\n');
+    await sleep(20);
+    assert.equal(t32.app._renameCalls.length, 0, 'saved but not indexed yet: still waiting');
+    index(t32.app, f32);
+    await sleep(40);
+    assert.deepEqual(t32.app._renameCalls, [{ from: 'notes/H1 Old.md', to: 'notes/H1 New.md' }], 'renamed once, to the new H1');
+    assert.equal(t32.app._files.get('notes/H1 New.md').content, '# H1 New\n', 'no content written');
+    console.log('✓ 32. edit 觸發：debounce 早於自動存檔時等索引完成，用新 H1 改名一次');
+
+    // --- 33: typing again while waiting; an intermediate save does not count ---
+    const t33 = await start10();
+    const f33 = editing(t33.app, 'Keep', 'Keep Ty');
+    await sleep(160);
+    t33.app._editors.set(f33.path, '# Keep Typing\n');
+    t33.app._ws['editor-change'](null, { file: f33 });
+    save(t33.app, f33, '# Keep Ty\n');
+    index(t33.app, f33);
+    await sleep(160);
+    assert.equal(t33.app._renameCalls.length, 0, 'the half-typed save does not rename');
+    save(t33.app, f33, '# Keep Typing\n');
+    index(t33.app, f33);
+    await sleep(40);
+    assert.deepEqual(t33.app._renameCalls, [{ from: 'notes/Keep.md', to: 'notes/Keep Typing.md' }]);
+    console.log('✓ 33. 等待中繼續打字：半成品存檔不改名，最後一版才改名');
+
+    // --- 34: the note is closed / switched away from: the save-on-close finishes the wait ---
+    const t34 = await start10();
+    const f34 = editing(t34.app, 'Closed', 'Closed Now');
+    await sleep(160);
+    t34.app._editors.clear();
+    t34.app._activeFile = null;
+    save(t34.app, f34, '# Closed Now\n');
+    index(t34.app, f34);
+    await sleep(40);
+    assert.deepEqual(t34.app._renameCalls, [{ from: 'notes/Closed.md', to: 'notes/Closed Now.md' }]);
+    console.log('✓ 34. 等待中切換／關閉筆記：存檔索引後照樣改名');
+
+    // --- 35: renamed, deleted, mode switched, or unloaded while waiting → dropped ---
+    for (const [label, drop] of [
+        ['rename', async (t, f) => { const old = f.path; await t.app.fileManager.renameFile(f, 'notes/By Hand.md'); t.app._vault.rename(f, old); }],
+        ['delete', async (t, f) => { t.app._vault.delete(f); }],
+        ['mode', async (t) => { t.plugin.settings.renameTrigger = 'manual'; t.plugin.cancelPendingRenames(); }],
+        ['unload', async (t) => { t.plugin.onunload(); }],
+    ]) {
+        const t = await start10();
+        const f = editing(t.app, 'Gone', 'Gone Later');
+        await sleep(160);
+        await drop(t, f);
+        const before = t.app._renameCalls.length;
+        save(t.app, f, '# Gone Later\n');
+        index(t.app, f);
+        await sleep(40);
+        assert.equal(t.app._renameCalls.length, before, `${label}: the waiting rename is dropped`);
+    }
+    console.log('✓ 35. 等待中改名、刪除、切換觸發模式、卸載外掛：等待清除');
+
+    // --- 36: a synced write (no local editor-change) never renames ---
+    const t36 = await start10();
+    const f36 = addFile(t36.app, 'notes/synced.md', '# Synced Remote\n', 'Synced Remote');
+    indexFile(t36.app, f36);
+    await sleep(180);
+    assert.equal(t36.app._renameCalls.length, 0);
+    console.log('✓ 36. 同步寫入（只有 changed）不觸發改名');
+
+    // --- 37: old-name alias is written only after the save was indexed ---
+    const t37 = await start10({ preserveOldNameAsAlias: true });
+    const f37 = editing(t37.app, 'Alias Old', 'Alias New');
+    await sleep(180);
+    assert.equal(t37.app._files.get(f37.path).fm, undefined, 'no frontmatter write before the autosave');
+    save(t37.app, f37, '# Alias New\n');
+    index(t37.app, f37);
+    await sleep(40);
+    assert.deepEqual(t37.app._files.get('notes/Alias New.md').fm.aliases, ['Alias Old']);
+    console.log('✓ 37. 保留舊檔名為 alias：索引完成後才改名與寫入');
+
+    // --- 38: 'changed' never comes (typed then undone, nothing to save) → not stuck ---
+    const t38 = await start10();
+    const f38 = addFile(t38.app, 'notes/undone.md', '# Undone Target\n', 'Undone Target');
+    t38.app._editors.set(f38.path, '# Undone Target\n');
+    t38.app._activeFile = f38;
+    t38.app._ws['editor-change'](null, { file: f38 });
+    await sleep(5300);
+    assert.deepEqual(t38.app._renameCalls, [{ from: 'notes/undone.md', to: 'notes/Undone Target.md' }]);
+    console.log('✓ 38. 沒有 changed 事件時，備援計時器確認磁碟與編輯器一致後改名');
+
+    console.log('\nE2E smoke test: 58/58 scenarios passed（真實 production bundle main.js）');
 })().catch((e) => { console.error('SMOKE TEST FAILED:', e); process.exit(1); });

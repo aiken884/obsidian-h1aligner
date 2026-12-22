@@ -16,10 +16,6 @@ describe('getEditorContent', () => {
         expect(getEditorContent(appWith([leaf('notes/b.md', 'B')]), file as any)).toBeUndefined();
         expect(getEditorContent(appWith([]), file as any)).toBeUndefined();
     });
-    it('ignores a reading-mode view (its editor may lag the file)', () => {
-        const view = { ...leaf('notes/a.md', 'old').view, getMode: () => 'preview' };
-        expect(getEditorContent(appWith([{ view }]), file as any)).toBeUndefined();
-    });
     it('ignores leaves whose view has no file/editor (not yet loaded)', () => {
         expect(getEditorContent(appWith([leaf(null, '')]), file as any)).toBeUndefined();
     });

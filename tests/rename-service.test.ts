@@ -975,6 +975,27 @@ describe('frontmatter title: editor buffer ahead of disk (Mac #22 real timeline)
         expect(out.newName).toBe('Disk Title');
     });
 
+    it('the editor buffer is not consulted when the cache has a usable H1', async () => {
+        const file = makeFile({ basename: 'old' });
+        app.metadataCache.getFileCache.mockReturnValue({ headings: [{ level: 1, heading: 'Cached H1' }] });
+        const getEditorContent = vi.fn().mockReturnValue(body('New Title'));
+        const svc = new RenameService(app as any, () => settings, undefined, getEditorContent);
+        const out = await svc.renameFromH1(file as any);
+        expect(getEditorContent).not.toHaveBeenCalled();
+        expect(out.newName).toBe('Cached H1');
+    });
+
+    it('the editor buffer is not consulted while the title setting is off', async () => {
+        settings.useFrontmatterTitle = false;
+        const file = makeFile({ basename: 'untitled' });
+        app.metadataCache.getFileCache.mockReturnValue(cacheWith('Old Title'));
+        const getEditorContent = vi.fn().mockReturnValue(body('New Title'));
+        const svc = new RenameService(app as any, () => settings, undefined, getEditorContent);
+        const out = await svc.renameFromH1(file as any);
+        expect(getEditorContent).not.toHaveBeenCalled();
+        expect(out.skipped).toBe('no-h1');
+    });
+
     it('the lock check uses the same buffer snapshot (a lock just typed in the editor)', async () => {
         const file = makeFile({ basename: 'untitled' });
         app.metadataCache.getFileCache.mockReturnValue(cacheWith('Old Title'));
@@ -983,71 +1004,5 @@ describe('frontmatter title: editor buffer ahead of disk (Mac #22 real timeline)
         const svc = new RenameService(app as any, () => settings, undefined, () => locked);
         const out = await svc.renameFromH1(file as any);
         expect(out.skipped).toBe('locked');
-    });
-});
-
-describe('H1: editor buffer ahead of disk and cache (edit trigger vs autosave)', () => {
-    // Same order as the title path: a 2000 ms debounce fires before Obsidian's
-    // autosave, so metadataCache AND disk still hold the previous H1.
-    const cacheH1 = (h1: string) => ({ headings: [{ level: 1, heading: h1 }] });
-    let app: FakeApp;
-    let settings: H1AlignerSettings;
-
-    beforeEach(() => {
-        app = makeApp();
-        settings = { ...DEFAULT_SETTINGS };
-    });
-
-    async function run(buffer: string | undefined, cached = 'Old', dryRun = false) {
-        const file = makeFile({ basename: 'base' });
-        app.metadataCache.getFileCache.mockReturnValue(cacheH1(cached));
-        app.vault.read.mockResolvedValue(`# ${cached}\n`);
-        app.vault.cachedRead.mockResolvedValue(`# ${cached}\n`);
-        const svc = new RenameService(app as any, () => settings, undefined, () => buffer);
-        return svc.renameFromH1(file as any, { dryRun });
-    }
-
-    it('renames to the H1 in the editor buffer, not the stale cache/disk one', async () => {
-        const out = await run('# Old!\nbody\n');
-        expect(out.newName).toBe('Old!');
-        expect(app.fileManager.renameFile).toHaveBeenCalledWith(expect.anything(), 'Old!.md');
-    });
-
-    it('same with the frontmatter lock check off', async () => {
-        settings.skipIfFrontmatterLock = false;
-        expect((await run('# Newer\n')).newName).toBe('Newer');
-    });
-
-    it('dry run (preview / Explain) reports the same name', async () => {
-        expect((await run('# Newer\n', 'Old', true)).newName).toBe('Newer');
-        expect(app.fileManager.renameFile).not.toHaveBeenCalled();
-    });
-
-    it('an H1 just deleted in the editor is not revived from the cache', async () => {
-        expect((await run('plain text\n')).skipped).toBe('no-h1');
-    });
-
-    it('a Setext H1 being typed is read from the buffer too', async () => {
-        expect((await run('---\na: 1\n---\nNewer title\n===\n\n# Later\n')).newName).toBe('Newer title');
-    });
-
-    it('`#` lines inside %% or HTML comments are not headings', async () => {
-        expect((await run('%%\n# Hidden\n%%\n<!--\n# Hidden too\n-->\n# Shown\n')).newName).toBe('Shown');
-    });
-
-    it('`===` after a list or quote is not a Setext H1', async () => {
-        expect((await run('- item\nlazy\n===\n\n> quote\n===\n\n# Real\n')).newName).toBe('Real');
-    });
-
-    it('a lock in the buffer still wins', async () => {
-        const out = await run('---\nh1aligner-lock: true\n---\n# Newer\n');
-        expect(out.skipped).toBe('locked');
-    });
-
-    it('note not open in an editor: cached H1, and no disk read when the lock check is off', async () => {
-        settings.skipIfFrontmatterLock = false;
-        expect((await run(undefined, 'Cached')).newName).toBe('Cached');
-        expect(app.vault.read).not.toHaveBeenCalled();
-        expect(app.vault.cachedRead).not.toHaveBeenCalled();
     });
 });

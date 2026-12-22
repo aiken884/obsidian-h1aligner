@@ -10,9 +10,6 @@ import type { CachedMetadata } from 'obsidian';
  *     Empty-after-trim H1s are skipped, matching Strategy B's keep-scanning rule.
  *   - Strategy B (fallback): linear scan of raw markdown when the cache has no
  *     usable H1. ATX `# ` ONLY — Setext NOT parsed manually (per Q1).
- *   - Editor buffer (`editorBuffer`): the caller passes no cache because it is
- *     stale until the autosave, so the same scan must stand in for Obsidian's
- *     parser: it also reads Setext H1s and skips `%%` / HTML comment blocks.
  *
  * Scan conformance notes (CommonMark):
  *   - A leading UTF-8 BOM is stripped before scanning (Windows tool exports).
@@ -43,12 +40,6 @@ const ATX_H1 = /^ {0,3}#(?!#)[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/;
 // A line that is only `#` + closing sequence (`# #`, `# ##`) is an EMPTY
 // heading per CommonMark — treated like `#` alone: keep scanning.
 const ATX_H1_EMPTY = /^ {0,3}#(?!#)([ \t]+#+)?[ \t]*$/;
-const SETEXT_H1_UNDERLINE = /^ {0,3}=+[ \t]*$/;
-// Lines that end a paragraph on their own (ATX heading, thematic break).
-const PARAGRAPH_END = /^ {0,3}(#{1,6}([ \t]|$)|([-_*])([ \t]*\3){2,}[ \t]*$)/;
-// Quote, list item, table or HTML: until the next blank line, a `===` below
-// does not turn these (or their lazy continuation lines) into a heading.
-const NON_PARAGRAPH = /^ {0,3}(>|[-+*]([ \t]|$)|\d{1,9}[.)]([ \t]|$)|\||<)/;
 
 // Top-level `h1aligner-lock: true` (YAML booleans are unquoted or quoted;
 // nested/indented keys deliberately do NOT count). A YAML trailing comment
@@ -130,7 +121,6 @@ export function extractFrontmatterTitle(
 export function extractFirstH1(
     cache: CachedMetadata | null | undefined,
     content?: string,
-    editorBuffer = false,
 ): HeadingExtractionResult {
     // Strategy A — MetadataCache (covers ATX + Setext for free)
     if (cache && cache.headings && cache.headings.length > 0) {
@@ -152,10 +142,6 @@ export function extractFirstH1(
         const lines = text.split(/\r?\n/);
         let fence: { char: string; len: number } | null = null;
         let inFrontmatter = false;
-        let commentEnd: '%%' | '-->' | null = null;
-        // Lines of the open paragraph (Setext candidate); null inside a
-        // block that cannot become a heading.
-        let paragraph: string[] | null = [];
 
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
@@ -182,32 +168,6 @@ export function extractFirstH1(
                     f[2].trim() === '';
                 if (closes) fence = null;
                 continue;
-            }
-            if (editorBuffer) {
-                if (commentEnd) {
-                    if (line.includes(commentEnd)) commentEnd = null;
-                    continue;
-                }
-                const start = line.trimStart();
-                if (start.startsWith('%%') && line.split('%%').length % 2 === 0) {
-                    commentEnd = '%%';
-                } else if (start.startsWith('<!--') && !line.includes('-->')) {
-                    commentEnd = '-->';
-                }
-                if (commentEnd) {
-                    paragraph = [];
-                    continue;
-                }
-                if (paragraph?.length && SETEXT_H1_UNDERLINE.test(line)) {
-                    return { h1: paragraph.join(' '), source: 'scan' };
-                }
-                if (!start || PARAGRAPH_END.test(line) || f) {
-                    paragraph = [];
-                } else if (NON_PARAGRAPH.test(line) || (!paragraph?.length && /^( {4}|\t)/.test(line))) {
-                    paragraph = null;
-                } else {
-                    paragraph?.push(line.trim());
-                }
             }
             if (f) {
                 // Backtick openers may not contain a backtick in the info string.

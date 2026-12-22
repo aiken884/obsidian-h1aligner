@@ -53,7 +53,7 @@ Designed for people who care more about predictability than magic.
 
 ### Engineered like it matters
 
-H1Aligner is built with the level of care you'd expect from a tool that touches every filename in your vault. It ships with **552 automated tests** (including property-based fuzzing of the sanitiser and the experimental tag-mover across thousands of random inputs each), **52 end-to-end scenarios** driven against the real production bundle, mutation testing on the highest-risk logic to verify the tests actually catch regressions (not just execute the code), and continuous integration on every push to `main` and every pull request. It is verified on desktop and mobile, localised in **English, Traditional Chinese and Japanese** following your Obsidian language setting, and it is free and open source, MIT-licensed.
+H1Aligner is built with the level of care you'd expect from a tool that touches every filename in your vault. It ships with **552 automated tests** (including property-based fuzzing of the sanitiser and the experimental tag-mover across thousands of random inputs each), **58 end-to-end scenarios** driven against the real production bundle, mutation testing on the highest-risk logic to verify the tests actually catch regressions (not just execute the code), and continuous integration on every push to `main` and every pull request. It is verified on desktop and mobile, localised in **English, Traditional Chinese and Japanese** following your Obsidian language setting, and it is free and open source, MIT-licensed.
 
 ---
 
@@ -112,16 +112,15 @@ Recommended: enable **File Recovery** (Obsidian core plugin) before turning this
 trigger: file-open (100ms) | editor-change (local typing only, 2s —
          Sync/programmatic writes never trigger) | both | on-leave
          (renames the note you switched away from) | manual command
+         (editor-change waits, if needed, until the autosave is indexed)
     └─ scope filter: .md + ignoreFolders + includeFolders allowlist
        + basename exclude patterns (daily-notes date pattern by default)
         └─ RenameService.renameFromH1(file)
             ├─ L0 frontmatter lock (`h1aligner-lock: true`) → skip
             ├─ extract first H1 (no usable H1 and the opt-in title setting on
             │  → the frontmatter `title` text stands in for it)
-            │     ├─ note open in an editor → scan its current text (ATX and
-            │     │  Setext; the cache lags until the autosave)
-            │     ├─ otherwise MetadataCache (covers Setext for free)
-            │     └─ linear scan of the file as fallback (ATX only; BOM-aware,
+            │     ├─ MetadataCache (preferred — covers Setext for free)
+            │     └─ linear scan fallback (ATX only; BOM-aware,
             │        CommonMark-conformant code-fence + closing-# rules)
             ├─ render name template ({{h1}}, {{date}} from file CREATION
             │  time — stable, so renames are idempotent)
@@ -199,7 +198,7 @@ npm run build          # type-check + production build
 npm run lint           # official obsidianmd eslint ruleset (community-scan clean)
 npm test               # 552 unit tests (vitest, incl. property-based)
 npm run test:coverage  # + v8 coverage report
-npm run test:e2e       # 52 E2E scenarios against the built bundle
+npm run test:e2e       # 58 E2E scenarios against the built bundle
 npm run test:mutation  # Stryker mutation testing (src/tag-mover.ts) — see docs/mutation-testing-tag-mover.md
 ```
 
@@ -209,6 +208,7 @@ src/
   heading.ts           # first-H1 extraction (cache + scan)
   filename.ts          # sanitisation algorithm
   template.ts          # filename template renderer (pure)
+  edit-index-gate.ts   # edit trigger: wait until the typed text is indexed
   rename-service.ts    # serial rename queue + guard layers + dry run + aliases
   tag-mover.ts          # experimental tag→frontmatter: filtering, merge, body rewrite (pure)
   tag-move-policy.ts   # tag-move typing guard + activity detail formatting (pure)

@@ -1019,6 +1019,7 @@ describe('case-only rename on a case-insensitive store', () => {
             if (f.path.toLowerCase() === to.toLowerCase()) throw new Error('Destination file already exists!');
             f.path = to;
         });
+        (app.vault as any).rename = async (f: FakeTFile, to: string) => { f.path = to; };
         const history = new RenameHistory();
         const settings = { ...DEFAULT_SETTINGS, preserveOldNameAsAlias: true };
         return { app, file, history, svc: new RenameService(app as any, () => settings, history) };

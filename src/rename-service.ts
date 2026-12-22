@@ -130,6 +130,13 @@ export class RenameService {
         return task;
     }
 
+    /** Run `task` after every queued rename, holding back later ones (undo). */
+    runExclusive<T>(task: () => Promise<T>): Promise<T> {
+        const result = this.chain.then(task);
+        this.chain = result.catch(() => undefined);
+        return result;
+    }
+
     /**
      * Spec table (design doc §5): the tag move runs whenever the rename flow
      * ran — including alignment skips — but never for locked or already-busy

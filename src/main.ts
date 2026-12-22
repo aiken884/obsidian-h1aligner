@@ -345,9 +345,9 @@ export default class H1AlignerPlugin extends Plugin {
                 } else if (stillWanted()) {
                     // pendingRenameSource stays 'edit' while waiting, so a
                     // file-open in 'both' mode cannot cut in with a stale H1.
-                    void this.editGate.whenIndexed(file, run, () =>
-                        this.pendingRenameSource.delete(file),
-                    );
+                    // Current already (typed, then undone): run now, rather
+                    // than leave a wait a synced write could complete.
+                    void this.whenCurrent(file, run, () => this.pendingRenameSource.delete(file));
                 } else {
                     this.editGate.cancel(file);
                     this.pendingRenameSource.delete(file);
@@ -362,7 +362,11 @@ export default class H1AlignerPlugin extends Plugin {
      * (see edit-index-gate.ts).
      */
     private async whenCurrent(file: TFile, run: () => void, abandoned: () => void): Promise<void> {
-        if (await this.editGate.isCurrent(file)) run();
+        const typedAt = this.lastEditAt.get(file);
+        const current = await this.editGate.isCurrent(file);
+        // Typed again meanwhile: the new keystroke schedules its own rename.
+        if (this.lastEditAt.get(file) !== typedAt) return;
+        if (current) run();
         else void this.editGate.whenIndexed(file, run, abandoned);
     }
 
@@ -527,11 +531,7 @@ export default class H1AlignerPlugin extends Plugin {
     private undoFromNotice(record: RenameRecord, notice: Notice): void {
         if (this.unloaded) return;
         notice.hide();
-        if (this.history.peek() !== record) {
-            new Notice(t('notice.undoSuperseded'));
-            return;
-        }
-        void this.undoLastRename();
+        void this.undoLastRename(record);
     }
 
     /**
@@ -734,7 +734,21 @@ export default class H1AlignerPlugin extends Plugin {
         ).open();
     }
 
-    private async undoLastRename(): Promise<void> {
+    /**
+     * Queued behind running renames, so the history is read once they are in
+     * it. `expected` (the notice's button) undoes that rename or nothing.
+     */
+    private undoLastRename(expected?: RenameRecord): Promise<void> {
+        return this.renameService.runExclusive(async () => {
+            if (expected && this.history.peek() !== expected) {
+                new Notice(t('notice.undoSuperseded'));
+                return;
+            }
+            await this.undoNow();
+        });
+    }
+
+    private async undoNow(): Promise<void> {
         let record = this.history.peek();
         if (!record) {
             new Notice(t('notice.nothingToUndo'));

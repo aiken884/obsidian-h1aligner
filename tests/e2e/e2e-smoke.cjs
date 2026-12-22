@@ -2124,6 +2124,8 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     // --- 51: case-only rename on a case-insensitive store, then undo ---
     const t51 = await start10({ renameTrigger: 'manual' });
     const real51 = t51.app.fileManager.renameFile;
+    // The temporary-name steps go through vault.rename (no link updater).
+    t51.app.vault.rename = async (file, to) => { await real51(file, to); };
     t51.app.fileManager.renameFile = async (file, to) => {
         if (file.path.toLowerCase() === to.toLowerCase()) throw new Error('Destination file already exists!');
         await real51(file, to);
@@ -2139,5 +2141,41 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     assert.equal(t51.app._files.size, 1);
     console.log('✓ 51. 只改大小寫的改名與 Undo 在不分大小寫的儲存區成功');
 
-    console.log('\nE2E smoke test: 71/71 scenarios passed（真實 production bundle main.js）');
+    // --- 52: typed then undone, a synced write seconds later: no rename from it ---
+    const t52 = await start10();
+    const f52 = typeUndo(t52.app, 'undo-sync', SNIPPET, codeCache(SNIPPET, SNIPPET.trimEnd()));
+    await sleep(300); // past the debounce, well inside the 5 s fallback
+    syncWrite(t52.app, f52, '# Synced Soon\n');
+    await sleep(60);
+    assert.deepEqual(t52.app._renameCalls, []);
+    console.log('✓ 52. edit 觸發：復原後幾秒內的同步寫入不改名');
+
+    // --- 53: Undo pressed while a rename is still running: nothing is lost ---
+    const t53 = await start10({ renameTrigger: 'manual' });
+    const f53 = addFile(t53.app, 'notes/u0.md', '# u1\n', 'u1');
+    t53.app._activeFile = f53;
+    run50(t53.app, t53.plugin, 'rename-active-file-from-h1');
+    await sleep(60);
+    const real53 = t53.app.fileManager.renameFile;
+    let release53;
+    t53.app.fileManager.renameFile = async (file, to) => {
+        await real53(file, to); // moved; the link update is still running
+        if (to === 'notes/u2.md') await new Promise((r) => { release53 = r; });
+    };
+    const e53 = t53.app._files.get(f53.path);
+    e53.content = '# u2\n';
+    e53.cache = { headings: [h1Heading('# u2\n', 'u2')] };
+    run50(t53.app, t53.plugin, 'rename-active-file-from-h1');
+    await sleep(60);
+    run50(t53.app, t53.plugin, 'undo-last-rename');
+    await sleep(60);
+    release53();
+    await sleep(60);
+    assert.equal(f53.path, 'notes/u1.md', 'the running rename is the one undone');
+    run50(t53.app, t53.plugin, 'undo-last-rename');
+    await sleep(60);
+    assert.equal(f53.path, 'notes/u0.md', 'the earlier record is still there');
+    console.log('✓ 53. 改名進行中按 Undo：排在後面執行，紀錄不遺失');
+
+    console.log('\nE2E smoke test: 73/73 scenarios passed（真實 production bundle main.js）');
 })().catch((e) => { console.error('SMOKE TEST FAILED:', e); process.exit(1); });

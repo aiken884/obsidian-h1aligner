@@ -43,7 +43,11 @@ function normalize(text: string): string {
 }
 
 /** A Setext H1 underline below some text (the raw scan does not read Setext). */
-const SETEXT_H1 = /\S.*\n {0,3}=+[ \t]*$/m;
+function hasSetextH1(text: string): boolean {
+    // Line by line: one regular expression for both lines is quadratic.
+    const lines = text.split('\n');
+    return lines.some((line, i) => i > 0 && /^ {0,3}=+[ \t]*$/.test(line) && /\S/.test(lines[i - 1]));
+}
 
 /**
  * Whether `cache` can be the index of `text`, as far as the H1 goes: the
@@ -59,7 +63,7 @@ export function cacheMatches(cache: CachedMetadata | null, text: string): boolea
         // The same scan that would name the note, plus Setext.
         return (
             extractFirstH1(cache, body).source === 'none' &&
-            !SETEXT_H1.test(normalize(blankOpaqueBlocks(cache, body)))
+            !hasSetextH1(normalize(blankOpaqueBlocks(cache, body)))
         );
     }
     const { start, end } = h1.position;
@@ -101,12 +105,14 @@ export class EditIndexGate {
     }
 
     /**
-     * Call `done` once the file's current text is indexed, or `abandoned` if
-     * the text changed without that ever being confirmed.
+     * Call `done` once the file's locally edited text is indexed (at once if
+     * there is none), or `abandoned` if the text changed without that ever being
+     * confirmed.
      */
     async whenIndexed(file: TFile, done: () => void, abandoned?: () => void): Promise<void> {
-        const entry = this.entries.get(file) ?? {};
-        this.entries.set(file, entry);
+        const entry = this.entries.get(file);
+        // Forgotten = its text was indexed: nothing to wait for.
+        if (!entry) return done();
         window.clearTimeout(entry.timer);
         entry.done = done;
         entry.abandoned = abandoned;
@@ -132,22 +138,30 @@ export class EditIndexGate {
         const entry = this.entries.get(file);
         if (!entry) return true;
         const disk = await this.read(file);
-        const current = this.editorText(file) ?? disk;
+        const buffer = this.editorText(file);
+        const current = buffer ?? disk;
         if (this.entries.get(file) !== entry || current === undefined) return false;
-        if (entry.indexed !== undefined && normalize(entry.indexed) === normalize(current)) return true;
-        return (
-            disk !== undefined &&
-            normalize(disk) === normalize(current) &&
-            cacheMatches(this.cacheOf(file), disk)
-        );
+        const indexed = entry.indexed !== undefined && normalize(entry.indexed) === normalize(current);
+        // Nothing unsaved and the cache fits. A closed editor proves nothing:
+        // the disk may still be behind what was typed.
+        const ok =
+            indexed ||
+            (buffer !== undefined &&
+                disk !== undefined &&
+                normalize(disk) === normalize(current) &&
+                cacheMatches(this.cacheOf(file), disk));
+        // Confirmed: forget it, unless a wait still needs the entry.
+        if (ok && !entry.done) this.entries.delete(file);
+        return ok;
     }
 
     private async settleIfCurrent(file: TFile, entry: Entry): Promise<void> {
         const { done, indexed } = entry;
-        if (!done || indexed === undefined) return;
+        if (indexed === undefined) return;
         const current = this.editorText(file) ?? (await this.read(file));
         // A keystroke, cancel or newer 'changed' may have arrived during the read.
         if (this.entries.get(file) !== entry || entry.done !== done || entry.indexed !== indexed) return;
+        // With no wait this just forgets the note (and the text held for it).
         if (current !== undefined && normalize(indexed) === normalize(current)) {
             this.settle(file, entry);
         }

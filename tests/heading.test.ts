@@ -391,3 +391,57 @@ describe('raw-content scan: prefer no name over a wrong name', () => {
         expect(h1('%%\n%%\n# Real\n', cacheOf(['comment', 0, 12]))).toBe('Real');
     });
 });
+
+describe('raw-content scan: a cache that describes the text is believed', () => {
+    const at = (start: number, end: number) => ({
+        start: { line: 0, col: 0, offset: start },
+        end: { line: 0, col: 0, offset: end },
+    });
+    const cacheOf = (...sections: [string, number, number][]): CachedMetadata => ({
+        sections: sections.map(([type, s, e]) => ({ type, position: at(s, e) })),
+    });
+
+    it('no H1 reported means none: never unsure, never a scanned name', () => {
+        const text = '<span>a</span>\n\n- item\n\n  # x\n';
+        expect(extractFirstH1(cacheOf(['paragraph', 0, 14], ['list', 16, 29]), text)).toEqual({ h1: null, source: 'none' });
+    });
+
+    it('a cache that misses text, or has a heading line in a paragraph, is stale', () => {
+        expect(extractFirstH1(cacheOf(['paragraph', 0, 4]), 'text\n\n# Typed\n').h1).toBe('Typed');
+        expect(extractFirstH1(cacheOf(['paragraph', 0, 12]), 'text\n# Typed\n').h1).toBe('Typed');
+        // A heading section, yet no H1 reported: the cache is of an older text.
+        expect(extractFirstH1(cacheOf(['heading', 0, 7]), '# Typed\n').h1).toBe('Typed');
+    });
+
+    it.each([
+        ['one-line HTML comment', '<!-- -->\n# Real\n'],
+        ['several on a line', '<!-- a --> <!-- b -->\n# Real\n'],
+        ['closed HTML comment block', '<!--\n# hidden\n-->\n# Real\n'],
+    ])('no cache: after a %s the H1 is still used', (_name, text) => {
+        expect(extractFirstH1(null, text).h1).toBe('Real');
+    });
+
+    it('no cache: an unclosed $$ (or HTML after a comment) is unsure', () => {
+        expect(extractFirstH1(null, '$$ x\n# Real\n').source).toBe('unsure');
+        expect(extractFirstH1(null, '<!-- a --> <div>\n# x\n').source).toBe('unsure');
+        expect(extractFirstH1(null, '$$\n# x\n').source).toBe('unsure');
+    });
+});
+
+describe('raw-content scan: cost and closing sequences', () => {
+    it('is linear on a heading line with a very long run of spaces', () => {
+        const started = performance.now();
+        expect(extractFirstH1(null, `# a${' '.repeat(100_000)}b`).h1).toHaveLength(100_002);
+        expect(performance.now() - started).toBeLessThan(500);
+    });
+
+    it.each([
+        ['# Title ###', 'Title'],
+        ['# Title #  ', 'Title'],
+        ['# C#', 'C#'],
+        ['# a # b', 'a # b'],
+        ['#\tT\t##', 'T'],
+    ])('%j is named %j', (line, name) => {
+        expect(extractFirstH1(null, line).h1).toBe(name);
+    });
+});

@@ -137,6 +137,20 @@ describe('EditIndexGate', () => {
         expect(await gate.isCurrent(file)).toBe(true);
     });
 
+    it('closed and not indexed: the disk may be behind the typing', async () => {
+        buffer = undefined;
+        expect(await gate.isCurrent(file)).toBe(false);
+    });
+
+    it('a matching changed with no wait forgets the note; no wait is needed then', async () => {
+        disk = buffer = '# New\n';
+        await changed(disk);
+        buffer = disk = '# Other\n'; // a later write we did not type
+        expect(await gate.isCurrent(file)).toBe(true);
+        await gate.whenIndexed(file, done);
+        expect(done).toHaveBeenCalledTimes(1);
+    });
+
     it('cancel drops the wait but still knows the note is unindexed', async () => {
         await gate.whenIndexed(file, done);
         gate.cancelAll();
@@ -148,6 +162,7 @@ describe('EditIndexGate', () => {
         await fallback();
         expect(done).not.toHaveBeenCalled();
         gate = new EditIndexGate(() => undefined, async () => { throw new Error('gone'); }, () => cache);
+        gate.edited(file);
         await gate.whenIndexed(file, done);
         await fallback();
         expect(done).not.toHaveBeenCalled();
@@ -196,6 +211,13 @@ describe('cacheMatches', () => {
             expect(blankOpaqueBlocks(cache, crlf), 'stale offsets').toBe(crlf);
             expect(cacheMatches(cache, `${text}# Real\n`), 'H1 outside').toBe(false);
         }
+    });
+
+    it('is linear on one very long line', () => {
+        const texts = ['a'.repeat(200_000), `# ${' '.repeat(200_000)}`, `${' '.repeat(200_000)}x`];
+        const started = performance.now();
+        for (const text of texts) cacheMatches({}, text);
+        expect(performance.now() - started).toBeLessThan(500);
     });
 
     it('a section that no longer looks like that block hides nothing', () => {

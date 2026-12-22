@@ -198,19 +198,26 @@ describe('parseIgnoreFolders', () => {
 });
 
 describe('folder names containing a separator', () => {
-    it('a backslash makes the separator part of the name', () => {
-        expect(parseIgnoreFolders('a\\,b, c\\;d; e\\，f\\；g')).toEqual(['a,b', 'c;d', 'e，f；g']);
+    it('double quotes around an entry keep its separators', () => {
+        expect(parseIgnoreFolders('"a,b", "c; d";"e，f；g" , ",lead", "Smith, John/"')).toEqual([
+            'a,b', 'c; d', 'e，f；g', ',lead', 'Smith, John',
+        ]);
     });
 
-    it('a backslash alone is still the vault root, and a path backslash stays', () => {
+    it('a backslash means what it meant before: Windows-style endings still split', () => {
+        expect(parseIgnoreFolders('notes\\, archive')).toEqual(['notes\\', 'archive']);
+        expect(parseIgnoreFolders('a\\,b')).toEqual(['a\\', 'b']);
         expect(parseIgnoreFolders('\\, notes')).toEqual(['/', 'notes']);
-        expect(parseIgnoreFolders('a\\b, c')).toEqual(['a\\b', 'c']);
+    });
+
+    it('a quote that does not frame an entry is just a character', () => {
+        expect(parseIgnoreFolders('"open, x')).toEqual(['"open', 'x']);
+        expect(parseIgnoreFolders('say "hi" , x')).toEqual(['say "hi"', 'x']);
     });
 
     it('display then parse gives the same list back', () => {
-        const list = ['a,b', 'c;d', 'e，f', 'g；h', '/', 'plain', '合約、報價'];
+        const list = ['a,b', 'c;d', 'e，f', 'g；h', ',lead', 'Smith, John', '/', 'plain', '合約、報價', 'end\\'];
         expect(parseIgnoreFolders(formatFolderList(list))).toEqual(list);
-        expect(parseIgnoreFolders(formatFolderList(['old\\', 'x']))).toEqual(['old', 'x']);
     });
 });
 

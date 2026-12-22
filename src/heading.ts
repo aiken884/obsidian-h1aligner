@@ -38,9 +38,8 @@ const FRONTMATTER_END = /^---\s*$/;
 // tildes, then the (possibly empty) info string.
 const FENCE_LINE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 // ATX H1: 0-3 leading spaces, `#` NOT followed by another `#`, whitespace,
-// heading text, then an OPTIONAL closing `#` run that must be preceded by
-// whitespace (CommonMark), then trailing whitespace.
-const ATX_H1 = /^ {0,3}#(?!#)[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/;
+// heading text (the optional closing sequence is cut by stripClosingHashes).
+const ATX_H1 = /^ {0,3}#(?!#)[ \t]+(.+)$/;
 // A line that is only `#` + closing sequence (`# #`, `# ##`) is an EMPTY
 // heading per CommonMark — treated like `#` alone: keep scanning.
 const ATX_H1_EMPTY = /^ {0,3}#(?!#)([ \t]+#+)?[ \t]*$/;
@@ -122,6 +121,17 @@ export function extractFrontmatterTitle(
     }
 }
 
+/**
+ * `text` without an ATX closing `#` run, which must be preceded by a space or
+ * tab (CommonMark). Not a regex: that was quadratic on long runs of spaces.
+ */
+function stripClosingHashes(text: string): string {
+    const s = text.trimEnd();
+    let i = s.length;
+    while (i > 0 && s[i - 1] === '#') i--;
+    return i < s.length && (s[i - 1] === ' ' || s[i - 1] === '\t') ? s.slice(0, i) : s;
+}
+
 /** Root blocks whose lines are never headings: how each must still look. */
 const OPAQUE_BLOCKS: Record<string, RegExp> = {
     code: /^ {0,3}(`{3,}|~{3,})[^\n]*\n([\s\S]*\n)? {0,3}\1[`~]*[ \t]*$/,
@@ -176,6 +186,39 @@ const LIST_MARKER = /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+/;
 const HTML_LINE = /^ {0,3}(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?<(?:[!?/]|[A-Za-z][\w-]*(?=[\s/>]|$))/;
 const FOOTNOTE_LINE = /^ {0,3}\[\^[^\]]*\]:/;
 const oddCount = (line: string, marker: string): boolean => line.split(marker).length % 2 === 0;
+/** `<!--` opened and not closed again on this line. */
+const openHtmlComment = (line: string): boolean => line.lastIndexOf('<!--') > line.lastIndexOf('-->');
+/** A line made of complete HTML comments only: no block is left open. */
+const onlyHtmlComments = (line: string): boolean =>
+    /^ {0,3}<!--/.test(line) &&
+    line.split('<!--').slice(1).every((part) => part.indexOf('-->') === part.trimEnd().length - 3);
+
+/**
+ * Whether the cached sections account for every part of `text`, so the cache
+ * is its index: then "no H1 heading" is Obsidian's answer, not a gap to fill.
+ * A heading-like line in a block that cannot hold one means the cache is old.
+ */
+function cacheDescribes(cache: CachedMetadata, text: string): boolean {
+    let from = 0;
+    for (const section of cache.sections ?? []) {
+        const { start, end } = section.position;
+        if (start.offset < from || text.slice(from, start.offset).trim() !== '') return false;
+        const only = { sections: [section] };
+        const blank = blankOpaqueBlocks(only, text) !== text;
+        const block = text.slice(start.offset, end.offset);
+        if (!blank) {
+            const framed =
+                end.offset <= text.length &&
+                (start.offset === 0 || text[start.offset - 1] === '\n') &&
+                /^(\r?\n|$)/.test(text.slice(end.offset, end.offset + 2));
+            if (!framed || section.type in OPAQUE_BLOCKS || section.type === 'comment') return false;
+            // No usable H1 was reported, so no block may show one.
+            if (/^#[ \t]+[^\s#]/m.test(block)) return false;
+        }
+        from = end.offset;
+    }
+    return text.slice(from).trim() === '';
+}
 
 export function extractFirstH1(
     cache: CachedMetadata | null | undefined,
@@ -198,6 +241,7 @@ export function extractFirstH1(
     // Strategy B — linear scan (ATX only, per Q1)
     if (typeof content === 'string' && content.length > 0) {
         const text = content.charCodeAt(0) === 0xfeff ? content.slice(1) : content;
+        if (cache && cacheDescribes(cache, text)) return { h1: null, source: 'none' };
         const lines = blankOpaqueBlocks(cache, text).split(/\r?\n/);
         let fence: { char: string; len: number } | null = null;
         let inFrontmatter = false;
@@ -206,6 +250,7 @@ export function extractFirstH1(
         let fenceNested = false;
         let html = false;
         let footnote = false;
+        let htmlComment = false; // inside a multi-line `<!--`
 
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
@@ -224,6 +269,11 @@ export function extractFirstH1(
 
             // Comment and math blocks (never inside a fence)
             if (!fence) {
+                if (htmlComment || (/^ {0,3}<!--/.test(line) && openHtmlComment(line))) {
+                    htmlComment = !line.includes('-->') || openHtmlComment(line);
+                    continue;
+                }
+                if (onlyHtmlComments(line)) continue;
                 // An unindented heading has left the list, and its block with it.
                 if (marker && markerNested && /^#/.test(line)) marker = null;
                 if (marker) {
@@ -269,7 +319,7 @@ export function extractFirstH1(
             }
             const m = line.match(ATX_H1);
             if (m) {
-                const t = m[1].trim();
+                const t = stripClosingHashes(m[1]).trim();
                 if (t) {
                     if (html || (footnote && /^[ \t]/.test(line))) {
                         return { h1: null, source: 'unsure' };
@@ -279,6 +329,9 @@ export function extractFirstH1(
                 // Empty H1 — keep scanning (might find a non-empty later).
             }
         }
+        // An unclosed `$$` may or may not be a block: whatever is below it is
+        // not known, the title included.
+        if (marker === '$$') return { h1: null, source: 'unsure' };
     }
 
     return { h1: null, source: 'none' };

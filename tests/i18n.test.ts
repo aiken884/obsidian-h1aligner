@@ -86,3 +86,14 @@ describe('edit debounce description', () => {
         expect(LOCALES.ja['set.debounceEdit.desc']).toContain('約 2 秒');
     });
 });
+
+describe('folder list descriptions', () => {
+    it('show how to quote a name with a comma, with no backslashes', () => {
+        for (const table of Object.values(LOCALES)) {
+            for (const key of ['set.ignore.desc', 'set.include.desc'] as const) {
+                expect(table[key]).toContain('"a,b"');
+                expect(table[key]).not.toContain('\\');
+            }
+        }
+    });
+});

@@ -636,3 +636,15 @@ describe('every declared control key is wired in setControlValue (regression: th
         expect(plugin.saveSettings).toHaveBeenCalledTimes(1);
     });
 });
+
+describe('folder lists round trip', () => {
+    it('a folder name containing 「、」 survives display → save unchanged', async () => {
+        const folders = ['合約、報價', 'notes'];
+        const plugin = makeFakePlugin({ ignoreFolders: folders, includeFolders: folders });
+        const tab = makeTab(plugin);
+        for (const key of ['ignoreFolders', 'includeFolders'] as const) {
+            await tab.setControlValue(key, tab.getControlValue(key));
+            expect(plugin.settings[key]).toEqual(folders);
+        }
+    });
+});

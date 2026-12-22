@@ -1965,5 +1965,65 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     assert.deepEqual(t43.app._renameCalls, [{ from: 'notes/Shut.md', to: 'notes/Shut Done.md' }]);
     console.log('✓ 43. 筆記已關閉：changed 內容要等於檔案才放行');
 
-    console.log('\nE2E smoke test: 63/63 scenarios passed（真實 production bundle main.js）');
+    // --- 44: N1: no H1, a '# ' line in a code block, typed then undone, note
+    // closed: a later synced write must not rename ---
+    const SNIPPET = '```sh\n# comment\n```\n';
+    const codeCache = (content, block) => ({
+        sections: [{
+            type: 'code',
+            position: {
+                start: { offset: content.indexOf(block) },
+                end: { offset: content.indexOf(block) + block.length },
+            },
+        }],
+    });
+    // Type then undo: editor-change, but buffer == disk and nothing is saved.
+    const typeUndo = (app, name, content, cache) => {
+        const file = addFile(app, `notes/${name}.md`, content);
+        app._files.get(file.path).cache = cache;
+        app._editors.set(file.path, content);
+        app._activeFile = file;
+        app._ws['editor-change'](null, { file });
+        return file;
+    };
+    const syncWrite = (app, file, text) => {
+        app._editors.clear();
+        app._activeFile = null;
+        save(app, file, text);
+        index(app, file);
+    };
+    const t44 = await start10();
+    const f44 = typeUndo(t44.app, 'snippet', SNIPPET, codeCache(SNIPPET, SNIPPET.trimEnd()));
+    // Same, but in a list item: not a section the check can rule out.
+    const LISTED = '- item\n  ```\n  # comment\n  ```\n';
+    const f44b = typeUndo(t44.app, 'listed', LISTED, { sections: [] });
+    await sleep(5300);
+    syncWrite(t44.app, f44, '# Remote\n');
+    syncWrite(t44.app, f44b, '# Remote Two\n');
+    await sleep(40);
+    assert.deepEqual(t44.app._renameCalls, [], 'synced writes do not rename');
+    console.log('✓ 44. 沒有 H1、code block 內有 #：打字後復原，之後的同步寫入不改名');
+
+    // --- 45: N2: the same note in both mode: the unfinished wait must not block file-open ---
+    const t45 = await start10({ renameTrigger: 'both', fileOpenDebounceMs: 50 });
+    const f45 = typeUndo(t45.app, 'open-again', SNIPPET, codeCache(SNIPPET, SNIPPET.trimEnd()));
+    const f45b = typeUndo(t45.app, 'open-listed', LISTED, { sections: [] });
+    await sleep(5300);
+    // Code block: the wait is over; a later H1 is picked up on file-open.
+    save(t45.app, f45, '# Opened\n');
+    t45.app._files.get(f45.path).cache = { headings: [h1Heading('# Opened\n', 'Opened')] };
+    t45.app._editors.clear();
+    t45.app._ws['file-open'](f45);
+    await sleep(100);
+    assert.equal(t45.app._renameCalls.at(-1)?.to, 'notes/Opened.md');
+    // List item: a synced write abandons the wait, so file-open works again.
+    syncWrite(t45.app, f45b, '# Listed Remote\n');
+    await sleep(40);
+    assert.equal(t45.app._renameCalls.length, 1, 'the synced write itself does not rename');
+    t45.app._ws['file-open'](f45b);
+    await sleep(100);
+    assert.equal(t45.app._renameCalls.at(-1).to, 'notes/Listed Remote.md');
+    console.log('✓ 45. both 模式：復原後的等待不擋同一篇的 file-open 改名');
+
+    console.log('\nE2E smoke test: 65/65 scenarios passed（真實 production bundle main.js）');
 })().catch((e) => { console.error('SMOKE TEST FAILED:', e); process.exit(1); });

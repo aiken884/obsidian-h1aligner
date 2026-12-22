@@ -78,3 +78,11 @@ describe('t', () => {
         expect(t('notice.skipped', { reason: 'no-h1' })).toBe('H1Aligner: skipped (no-h1)');
     });
 });
+
+describe('edit debounce description', () => {
+    it('says in every locale that the autosave still takes about 2 seconds', () => {
+        expect(LOCALES.en['set.debounceEdit.desc']).toContain('about 2 seconds');
+        expect(LOCALES['zh-tw']['set.debounceEdit.desc']).toContain('約 2 秒');
+        expect(LOCALES.ja['set.debounceEdit.desc']).toContain('約 2 秒');
+    });
+});

@@ -188,8 +188,11 @@ describe('parseIgnoreFolders', () => {
         expect(parseIgnoreFolders('/; 04.archive')).toEqual(['/', '04.archive']);
         expect(parseIgnoreFolders('/，04.archive')).toEqual(['/', '04.archive']);
         expect(parseIgnoreFolders('/；04.archive')).toEqual(['/', '04.archive']);
-        expect(parseIgnoreFolders('/、04.archive')).toEqual(['/', '04.archive']);
         expect(parseIgnoreFolders('/, 04.archive; notes')).toEqual(['/', '04.archive', 'notes']);
+    });
+
+    it('keeps the enumeration comma 「、」 as part of a folder name', () => {
+        expect(parseIgnoreFolders('合約、報價, 04.archive')).toEqual(['合約、報價', '04.archive']);
     });
 });
 

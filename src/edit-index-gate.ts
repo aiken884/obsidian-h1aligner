@@ -12,7 +12,9 @@
  * to save), so each wait has ONE fallback check: it runs the rename only if
  * the file matches the editor AND the cache matches that text. Disk == editor
  * alone proves nothing about the cache (indexing can lag the save), so
- * anything else keeps waiting for 'changed'.
+ * anything else keeps waiting for 'changed'. From then on only a 'changed'
+ * carrying exactly that text may finish the wait; any other data (a synced
+ * write) abandons it, so it never renames.
  *
  * Keyed by the TFile object, which Obsidian keeps across renames.
  */
@@ -25,7 +27,10 @@ interface Entry {
     indexed?: string;
     /** Set while a rename is waiting. */
     done?: () => void;
+    abandoned?: () => void;
     timer?: number;
+    /** Text the fallback saw on disk while the cache did not match it. */
+    expected?: string;
 }
 
 /** Editor text is LF without BOM; file data may carry either. */
@@ -36,6 +41,33 @@ function normalize(text: string): string {
 /** A line that could be an H1: ATX `# `, or a Setext `===` underline. */
 const H1_LOOKING_LINE = /^ {0,3}(#([ \t]|$)|=+[ \t]*$)/m;
 
+/** Root blocks whose lines are never headings: how each must still look. */
+const OPAQUE_BLOCKS: Record<string, RegExp> = {
+    code: /^ {0,3}(`{3,}|~{3,})[^\n]*\n([\s\S]*\n)? {0,3}\1[`~]*[ \t]*$/,
+    yaml: /^---[ \t]*\n([\s\S]*\n)?---[ \t]*$/,
+    comment: /^ {0,3}%%[\s\S]*%%[ \t]*$/,
+};
+
+/**
+ * `text` without the cached code/frontmatter/comment blocks. A block whose
+ * offsets no longer frame such a block (stale cache) is left in.
+ */
+function withoutOpaqueBlocks(cache: CachedMetadata, text: string): string {
+    let out = '';
+    let from = 0;
+    for (const { type, position } of cache.sections ?? []) {
+        const { start, end } = position;
+        const whole =
+            (start.offset === 0 || text[start.offset - 1] === '\n') &&
+            /^(\r?\n|$)/.test(text.slice(end.offset, end.offset + 2));
+        const block = normalize(text.slice(start.offset, end.offset));
+        if (!whole || !OPAQUE_BLOCKS[type]?.test(block)) continue;
+        out += text.slice(from, start.offset);
+        from = end.offset;
+    }
+    return out + text.slice(from);
+}
+
 /**
  * Whether `cache` can be the index of `text`, as far as the H1 goes: the
  * cached H1 is still exactly the line(s) at its offsets, or neither has one.
@@ -45,7 +77,7 @@ export function cacheMatches(cache: CachedMetadata | null, text: string): boolea
     if (!cache) return false;
     const body = text.replace(/^\uFEFF/, '');
     const h1 = cache.headings?.find((h) => h.level === 1 && h.heading.trim());
-    if (!h1) return !H1_LOOKING_LINE.test(normalize(body));
+    if (!h1) return !H1_LOOKING_LINE.test(normalize(withoutOpaqueBlocks(cache, body)));
     const { start, end } = h1.position;
     return (
         (start.offset === 0 || body[start.offset - 1] === '\n') &&
@@ -73,16 +105,27 @@ export class EditIndexGate {
     indexed(file: TFile, data: string): void {
         const entry = this.entries.get(file);
         if (!entry) return;
+        if (entry.expected !== undefined && normalize(data) !== entry.expected) {
+            const { abandoned } = entry;
+            this.cancel(file);
+            abandoned?.();
+            return;
+        }
         entry.indexed = data;
         void this.settleIfCurrent(file, entry);
     }
 
-    /** Call `done` once the file's current text is indexed. */
-    async whenIndexed(file: TFile, done: () => void): Promise<void> {
+    /**
+     * Call `done` once the file's current text is indexed, or `abandoned` if
+     * the text changed without that ever being confirmed.
+     */
+    async whenIndexed(file: TFile, done: () => void, abandoned?: () => void): Promise<void> {
         const entry = this.entries.get(file) ?? {};
         this.entries.set(file, entry);
         window.clearTimeout(entry.timer);
         entry.done = done;
+        entry.abandoned = abandoned;
+        entry.expected = undefined;
         entry.timer = window.setTimeout(() => void this.fallback(file, entry), INDEX_FALLBACK_MS);
         await this.settleIfCurrent(file, entry);
     }
@@ -115,6 +158,7 @@ export class EditIndexGate {
         const buffer = this.editorText(file);
         if (buffer !== undefined && normalize(buffer) !== normalize(disk)) return;
         if (cacheMatches(this.cacheOf(file), disk)) this.settle(file, entry);
+        else entry.expected = normalize(disk);
     }
 
     private settle(file: TFile, entry: Entry): void {

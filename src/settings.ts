@@ -248,12 +248,13 @@ export function normalizeSettings(raw: unknown): H1AlignerSettings {
 
 /**
  * Parse the folder text fields (ignore / include).
- * Separators: ASCII comma/semicolon, full-width comma/semicolon, and the
- * CJK enumeration comma. '/' (or '\') survives as the vault-root marker.
+ * Separators: ASCII and full-width comma/semicolon. NOT the CJK enumeration
+ * comma 「、」, which is common inside folder names. '/' (or '\') survives as
+ * the vault-root marker.
  */
 export function parseIgnoreFolders(input: string): string[] {
     return input
-        .split(/[,;，；、]+/)
+        .split(/[,;，；]+/)
         .map((s) => {
             const trimmed = s.trim();
             if (trimmed === '/' || trimmed === '\\') return '/';

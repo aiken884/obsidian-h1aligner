@@ -191,7 +191,7 @@ const en = {
     'set.debounceOpen.desc': 'Wait time after a file-open before renaming. Default: 100.',
     'set.debounceEdit.name': 'Edit debounce (ms)',
     'set.debounceEdit.desc':
-        'Typing pause required before an "After editing" rename fires. Keep this generous — renaming mid-typing is disruptive. Default: 2000.',
+        'Typing pause required before an "After editing" rename fires. Keep this generous — renaming mid-typing is disruptive. Obsidian saves about 2 seconds after you stop typing and the rename waits for that, so a value below 2000 does not rename any sooner. Default: 2000.',
     // Settings — experimental: move tags to frontmatter
     'set.exp.heading': 'Experimental',
     'set.exp.warning':
@@ -379,7 +379,7 @@ const zhTW: Record<LocaleKey, string> = {
     'set.debounceOpen.desc': '開檔後等待多久才改名。預設：100。',
     'set.debounceEdit.name': '編輯延遲（毫秒）',
     'set.debounceEdit.desc':
-        '「編輯後」觸發需要的停止打字時間。建議保持寬鬆 — 打字中改名會干擾書寫。預設：2000。',
+        '「編輯後」觸發需要的停止打字時間。建議保持寬鬆 — 打字中改名會干擾書寫。Obsidian 在停止打字約 2 秒後才存檔，改名會等存檔完成，所以設低於 2000 也不會更快。預設：2000。',
     'set.exp.heading': '實驗性功能',
     'set.exp.warning':
         '仍在持續開發中，行為可能變動，部分邊界情況也可能尚未完全處理好。不確定時，請先保持下方功能關閉，並建議先在備份或小範圍資料夾測試。',
@@ -568,7 +568,7 @@ const ja: Record<LocaleKey, string> = {
     'set.debounceOpen.desc': 'ファイルを開いてからリネームするまでの待ち時間。デフォルト：100。',
     'set.debounceEdit.name': '編集後の遅延（ミリ秒）',
     'set.debounceEdit.desc':
-        '「編集後」リネームが実行されるまでに必要な入力停止時間。入力中のリネームは邪魔になるため、余裕を持たせてください。デフォルト：2000。',
+        '「編集後」リネームが実行されるまでに必要な入力停止時間。入力中のリネームは邪魔になるため、余裕を持たせてください。Obsidian の自動保存は入力停止の約 2 秒後で、リネームはそれを待つため、2000 未満にしても早くはなりません。デフォルト：2000。',
     'set.exp.heading': '実験的機能',
     'set.exp.warning':
         '現在も開発中の機能です。動作は変更される可能性があり、一部のエッジケースはまだ完全に対応できていません。不安な場合は下の機能をオフのままにし、まずはバックアップや小規模なフォルダでお試しください。',

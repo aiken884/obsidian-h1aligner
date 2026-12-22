@@ -53,7 +53,7 @@ Designed for people who care more about predictability than magic.
 
 ### Engineered like it matters
 
-H1Aligner is built with the level of care you'd expect from a tool that touches every filename in your vault. It ships with **554 automated tests** (including property-based fuzzing of the sanitiser and the experimental tag-mover across thousands of random inputs each), **63 end-to-end scenarios** driven against the real production bundle, mutation testing on the highest-risk logic to verify the tests actually catch regressions (not just execute the code), and continuous integration on every push to `main` and every pull request. It is verified on desktop and mobile, localised in **English, Traditional Chinese and Japanese** following your Obsidian language setting, and it is free and open source, MIT-licensed.
+H1Aligner is built with the level of care you'd expect from a tool that touches every filename in your vault. It ships with **560 automated tests** (including property-based fuzzing of the sanitiser and the experimental tag-mover across thousands of random inputs each), **65 end-to-end scenarios** driven against the real production bundle, mutation testing on the highest-risk logic to verify the tests actually catch regressions (not just execute the code), and continuous integration on every push to `main` and every pull request. It is verified on desktop and mobile, localised in **English, Traditional Chinese and Japanese** following your Obsidian language setting, and it is free and open source, MIT-licensed.
 
 ---
 
@@ -75,7 +75,7 @@ H1Aligner is built with the level of care you'd expect from a tool that touches 
 | Setting | Default | Notes |
 |---|---|---|
 | Rename trigger | On file open | The five modes above. The manual command always works. |
-| Ignore folders | `.trash` | Prefix match; `/` means the vault root layer. Separate several with commas or semicolons. Ignore wins over Include if the same folder is in both lists. The Obsidian config folder is always ignored automatically. |
+| Ignore folders | `.trash` | Prefix match; `/` means the vault root layer. Separate several with commas or semicolons (`、` is part of a folder name, not a separator). Ignore wins over Include if the same folder is in both lists. The Obsidian config folder is always ignored automatically. |
 | Include only these folders | *(empty)* | Allowlist mode — when non-empty, only notes inside these folders are auto-renamed. Separate several with commas or semicolons (e.g. `/, notes`). `/` means the vault root layer (root files only). The manual command is not limited by this whitelist (Ignore still applies). |
 | Exclude filename patterns | `^\d{4}-\d{2}-\d{2}$` | One regex per line, tested against the note name (unanchored — use `^`/`$` for exact names). Invalid drafts are kept separate and pause new renames until fixed. The default protects date-named daily notes. |
 | Respect frontmatter lock | ✅ on | Notes with `h1aligner-lock: true` are never renamed — set it by hand, or use the command / right-click context menu. |
@@ -89,7 +89,7 @@ H1Aligner is built with the level of care you'd expect from a tool that touches 
 | Replacement character | ` ` (space) | Single character; illegal characters are rejected; empty deletes instead. |
 | Maximum filename length | `150` | 1–255 code points; additionally capped at 255 UTF-8 bytes for filesystem compatibility. |
 | Notice level | Off | For automatic renames: Off / Errors only / All. Manual actions always report. When "Move tags to frontmatter" is enabled, a note that only had tags moved (no filename change) also gets a notice at "All", and skip notices from manual actions and "All" note when tags were moved alongside the skip. |
-| File-open / edit debounce | `100` / `2000` ms | Advanced. The edit debounce is deliberately generous — renaming mid-typing is disruptive. |
+| File-open / edit debounce | `100` / `2000` ms | Advanced. The edit debounce is deliberately generous — renaming mid-typing is disruptive. Obsidian saves about 2 seconds after you stop typing and the rename waits for that, so a value below `2000` does not rename any sooner. |
 
 A live **preview field** shows the filename a sample H1 would produce with your current settings. On first run a one-time **onboarding dialog** explains the one-way contract and offers a cautious Manual-only start.
 
@@ -196,9 +196,9 @@ Requires Obsidian 1.13.0+. Works on desktop and mobile (`isDesktopOnly: false`, 
 npm run dev            # watch-mode build
 npm run build          # type-check + production build
 npm run lint           # official obsidianmd eslint ruleset (community-scan clean)
-npm test               # 554 unit tests (vitest, incl. property-based)
+npm test               # 560 unit tests (vitest, incl. property-based)
 npm run test:coverage  # + v8 coverage report
-npm run test:e2e       # 63 E2E scenarios against the built bundle
+npm run test:e2e       # 65 E2E scenarios against the built bundle
 npm run test:mutation  # Stryker mutation testing (src/tag-mover.ts) — see docs/mutation-testing-tag-mover.md
 ```
 

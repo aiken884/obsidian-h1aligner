@@ -2,6 +2,13 @@
 
 Published on the Obsidian Community Plugins directory; versioning follows SemVer.
 
+## Unreleased
+Two narrow edit-trigger fixes, one behavior change in the folder lists and clearer edit-debounce help text. Unit tests: 554 → 560; E2E scenarios: 63 → 65. Not yet verified on a device.
+
+- **Behavior change**: in **Ignore folders** and **Include only these folders**, the enumeration comma `、` no longer separates entries, so a folder such as `合約、報價` can be listed. Separate entries with commas or semicolons (half-width or full-width). Lists already saved are not re-read or changed; if you typed a list with `、` before, it was saved as separate entries and still is. If a folder name containing `、` was split that way, type it again. If you hand-edited `data.json` or relied on `、` for new input, use a comma instead.
+- **Fix**: with the **edit** trigger, a note without an H1 whose code block, frontmatter or `%%` comment has a line starting with `# ` could leave a rename waiting forever after you typed and then undid the change. A later synced write could then rename it, and in **both** mode the note was not renamed when opened. Such blocks are now ignored by the 5-second check; and whenever that check still cannot confirm the cached H1, only an index of exactly the text it saw can finish the wait — anything else drops it.
+- **Change**: the edit-debounce help text and README now say that a value below about 2 seconds does not rename any sooner.
+
 ## 0.14.0 — 2026-12-22
 A **Copy** button for the recent-activity window, an opt-in frontmatter `title` fallback for notes without an H1, shorter settings-page help text, two fixes (stale H1 on the edit trigger, first-run dialog on phones) and a devDependencies upgrade. Unit tests: 465 → 554; E2E scenarios: 48 → 63. The final build, including both fixes, was checked on 2026-12-22 (details and limits in the `docs/MOBILE-TESTING.md` Verification Log): Mac desktop (Obsidian 1.15.1) and Windows desktop (including an upgrade from 0.13.0 with settings preserved); iPhone (Copy, the title-only fallback, setting persistence and the first-run dialog; the edit-trigger items #6 and #22 were not verified on the phone); and an Android emulator (Obsidian 1.15.1; some items only on an earlier build). No physical Android device was tested.
 

@@ -101,6 +101,24 @@ describe('EditIndexGate', () => {
         expect(done).toHaveBeenCalledTimes(1);
     });
 
+    // N1: the fallback cannot vouch for the cache (here: a '# ' line it cannot
+    // rule out), so only the text it saw may still finish the wait.
+    it('fallback mismatch: a different changed (synced write) abandons the wait', async () => {
+        const abandoned = vi.fn<() => void>();
+        buffer = disk = '- item\n  ```\n  # comment\n  ```\n';
+        cache = {};
+        await gate.whenIndexed(file, done, abandoned);
+        await fallback();
+        buffer = undefined;
+        disk = '# Remote\n';
+        cache = cacheFor(disk);
+        await changed(disk);
+        expect(done).not.toHaveBeenCalled();
+        expect(abandoned).toHaveBeenCalledTimes(1);
+        await changed('- item\n  ```\n  # comment\n  ```\n');
+        expect(done).not.toHaveBeenCalled();
+    });
+
     it('fallback: edit still unsaved, or file unreadable → no run', async () => {
         await gate.whenIndexed(file, done);
         await fallback();
@@ -127,5 +145,38 @@ describe('cacheMatches', () => {
         expect(cacheMatches({}, 'a\n# Typed\n')).toBe(false);
         expect(cacheMatches({}, 'Typed\r\n===\r\n')).toBe(false);
         expect(cacheMatches(null, 'a\n')).toBe(false);
+    });
+
+    const section = (type: string, text: string, block: string) => {
+        const start = text.indexOf(block);
+        return {
+            type,
+            position: {
+                start: { line: 0, col: 0, offset: start },
+                end: { line: 0, col: 0, offset: start + block.length },
+            },
+        };
+    };
+
+    it('ignores H1-looking lines inside cached code, frontmatter and comment sections', () => {
+        for (const [type, block] of [
+            ['code', '```sh\n# comment\n```'],
+            ['code', '~~~~\n# comment\n~~~~'],
+            ['yaml', '---\n# comment\n---'],
+            ['comment', '%%\n# hidden\n%%'],
+        ]) {
+            const text = `${block}\n\nbody\n`;
+            const cache = { sections: [section(type, text, block)] };
+            expect(cacheMatches(cache, text), block).toBe(true);
+            expect(cacheMatches(cache, text.replace(/\n/g, '\r\n')), 'stale offsets').toBe(false);
+            expect(cacheMatches(cache, `${text}# Real\n`), 'H1 outside').toBe(false);
+        }
+    });
+
+    it('a section that no longer looks like that block hides nothing', () => {
+        const block = '```\ncode\n```';
+        const cache = { sections: [section('code', `${block}\n`, block)] };
+        expect(cacheMatches(cache, '# Typed\nmore text\n')).toBe(false);
+        expect(cacheMatches(cache, '```\n```\n# Typed\n')).toBe(false);
     });
 });

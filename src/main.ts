@@ -342,7 +342,9 @@ export default class H1AlignerPlugin extends Plugin {
                 } else if (stillWanted()) {
                     // pendingRenameSource stays 'edit' while waiting, so a
                     // file-open in 'both' mode cannot cut in with a stale H1.
-                    void this.editGate.whenIndexed(file, run);
+                    void this.editGate.whenIndexed(file, run, () =>
+                        this.pendingRenameSource.delete(file),
+                    );
                 } else {
                     this.editGate.cancel(file);
                     this.pendingRenameSource.delete(file);

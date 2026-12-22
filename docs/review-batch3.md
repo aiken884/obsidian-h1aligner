@@ -58,5 +58,5 @@ No blocking findings in round 1; the two major test gaps were closed. **Approve 
 
 - 第一版修正（`ca654af`，以自寫掃描器讀編輯器緩衝區認 H1）：獨立審查實跑出多個改錯檔名的例子，撤回。
 - 改為 edit 觸發等索引完成再改名（`13c4a8f`），第二輪審查找出五個等待問題，修於 `b62a6ea`。
-- 仍留兩個已知窄邊界。N1／N2：筆記沒有 H1 但 code block 內有 `# ` 開頭的行，打字後又復原時，可能讓之後的同步寫入觸發改名，或擋住 file-open 改名。
+- 仍留兩個已知窄邊界。N1／N2：筆記沒有 H1 但 code block 內有 `# ` 開頭的行，打字後又復原時，可能讓之後的同步寫入觸發改名，或擋住 file-open 改名。（0.14.1 已修，見設計文件。）
 - `b62a6ea` 的實機結果與限制見 `docs/MOBILE-TESTING.md` 的 Verification Log（2026-12-22 四列）。上文 2026-11-16 的「現況不可發版」與 Android 豁免是當時紀錄。

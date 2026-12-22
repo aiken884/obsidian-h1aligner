@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { sanitizeFileName, DEFAULT_SANITIZE_OPTS } from '../src/filename';
 
 /**
@@ -33,8 +33,8 @@ const COMPOSABLE_BASES = ['a', 'e', 'i', 'o', 'u', 'n', 'c', 'y'] as const;
 const ILLEGAL_SAMPLE = ['\\', '/', ':', '*', '?', '"', '<', '>', '|', '#', '^', '[', ']'] as const;
 
 describe('sanitizeFileName invariants (fast-check)', () => {
-    it('never emits illegal or control characters (default opts)', () => {
-        fc.assert(
+    it('never emits illegal or control characters (default opts)', async () => {
+        await fc.assert(
             fc.property(anyText, (s) => {
                 const out = sanitizeFileName(s);
                 expect(out).not.toMatch(ILLEGAL);
@@ -44,8 +44,8 @@ describe('sanitizeFileName invariants (fast-check)', () => {
         );
     });
 
-    it('always fits the byte budget: utf8(out) <= maxBytes when maxBytes > 0', () => {
-        fc.assert(
+    it('always fits the byte budget: utf8(out) <= maxBytes when maxBytes > 0', async () => {
+        await fc.assert(
             fc.property(anyText, fc.integer({ min: 1, max: 300 }), (s, maxBytes) => {
                 const out = sanitizeFileName(s, { ...DEFAULT_SANITIZE_OPTS, maxBytes });
                 expect(utf8len(out)).toBeLessThanOrEqual(maxBytes);
@@ -54,8 +54,8 @@ describe('sanitizeFileName invariants (fast-check)', () => {
         );
     });
 
-    it('always fits the code-point cap: cps(out) <= maxLength when maxLength > 0', () => {
-        fc.assert(
+    it('always fits the code-point cap: cps(out) <= maxLength when maxLength > 0', async () => {
+        await fc.assert(
             fc.property(anyText, fc.integer({ min: 1, max: 200 }), (s, maxLength) => {
                 const out = sanitizeFileName(s, { ...DEFAULT_SANITIZE_OPTS, maxLength });
                 expect(Array.from(out).length).toBeLessThanOrEqual(maxLength);
@@ -64,8 +64,8 @@ describe('sanitizeFileName invariants (fast-check)', () => {
         );
     });
 
-    it('never starts with a dot and never ends with a dot or space', () => {
-        fc.assert(
+    it('never starts with a dot and never ends with a dot or space', async () => {
+        await fc.assert(
             fc.property(anyText, (s) => {
                 const out = sanitizeFileName(s);
                 if (out.length > 0) {
@@ -77,8 +77,8 @@ describe('sanitizeFileName invariants (fast-check)', () => {
         );
     });
 
-    it('never emits a Windows reserved-name stem', () => {
-        fc.assert(
+    it('never emits a Windows reserved-name stem', async () => {
+        await fc.assert(
             fc.property(anyText, (s) => {
                 const out = sanitizeFileName(s);
                 expect(RESERVED_STEM.test(out)).toBe(false);
@@ -87,8 +87,8 @@ describe('sanitizeFileName invariants (fast-check)', () => {
         );
     });
 
-    it('is idempotent: sanitize(sanitize(x)) === sanitize(x) (default opts)', () => {
-        fc.assert(
+    it('is idempotent: sanitize(sanitize(x)) === sanitize(x) (default opts)', async () => {
+        await fc.assert(
             fc.property(anyText, (s) => {
                 const once = sanitizeFileName(s);
                 expect(sanitizeFileName(once)).toBe(once);
@@ -97,8 +97,8 @@ describe('sanitizeFileName invariants (fast-check)', () => {
         );
     });
 
-    it('never splits a surrogate pair (output is valid UTF-16)', () => {
-        fc.assert(
+    it('never splits a surrogate pair (output is valid UTF-16)', async () => {
+        await fc.assert(
             fc.property(anyText, (s) => {
                 const out = sanitizeFileName(s);
                 // A lone surrogate round-trips through UTF-8 as U+FFFD.
@@ -108,8 +108,8 @@ describe('sanitizeFileName invariants (fast-check)', () => {
         );
     });
 
-    it('output is always NFC-normalised (default opts)', () => {
-        fc.assert(
+    it('output is always NFC-normalised (default opts)', async () => {
+        await fc.assert(
             fc.property(anyText, (s) => {
                 const out = sanitizeFileName(s);
                 expect(out).toBe(out.normalize('NFC'));
@@ -126,8 +126,8 @@ describe('sanitizeFileName invariants (fast-check)', () => {
     // isn't — i.e. sanitize(sanitize(x)) !== sanitize(x). These two
     // invariants — NFC output and idempotency — must hold for ANY combining
     // replacement char, not just the space default covered above.
-    it('output is always NFC-normalised, even with a combining illegalReplacementChar', () => {
-        fc.assert(
+    it('output is always NFC-normalised, even with a combining illegalReplacementChar', async () => {
+        await fc.assert(
             fc.property(anyText, fc.constantFrom(...COMBINING_CHARS), (s, combining) => {
                 const opts = { ...DEFAULT_SANITIZE_OPTS, illegalReplacementChar: combining };
                 const out = sanitizeFileName(s, opts);
@@ -137,8 +137,8 @@ describe('sanitizeFileName invariants (fast-check)', () => {
         );
     });
 
-    it('is idempotent even with a combining illegalReplacementChar', () => {
-        fc.assert(
+    it('is idempotent even with a combining illegalReplacementChar', async () => {
+        await fc.assert(
             fc.property(anyText, fc.constantFrom(...COMBINING_CHARS), (s, combining) => {
                 const opts = { ...DEFAULT_SANITIZE_OPTS, illegalReplacementChar: combining };
                 const once = sanitizeFileName(s, opts);
@@ -153,8 +153,8 @@ describe('sanitizeFileName invariants (fast-check)', () => {
     // adjacency spliced into fuzzed surrounding text (see COMPOSABLE_BASES
     // comment above) so the composition case is reliably exercised on every
     // run, not left to chance the way the two tests above are.
-    it('output is always NFC-normalised for a guaranteed composable base+illegal pair', () => {
-        fc.assert(
+    it('output is always NFC-normalised for a guaranteed composable base+illegal pair', async () => {
+        await fc.assert(
             fc.property(
                 anyText,
                 anyText,
@@ -172,8 +172,8 @@ describe('sanitizeFileName invariants (fast-check)', () => {
         );
     });
 
-    it('is idempotent for a guaranteed composable base+illegal pair', () => {
-        fc.assert(
+    it('is idempotent for a guaranteed composable base+illegal pair', async () => {
+        await fc.assert(
             fc.property(
                 anyText,
                 anyText,

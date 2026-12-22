@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
     normalizeTagName,
     mergeTagsIntoList,
@@ -22,8 +22,8 @@ const RUNS = { numRuns: 300 };
 describe('normalizeTagName invariants (fast-check)', () => {
     const anyText = fc.string({ maxLength: 200 });
 
-    it('is idempotent — normalizing twice equals normalizing once', () => {
-        fc.assert(
+    it('is idempotent — normalizing twice equals normalizing once', async () => {
+        await fc.assert(
             fc.property(anyText, (s) => {
                 const once = normalizeTagName(s);
                 expect(normalizeTagName(once)).toBe(once);
@@ -32,8 +32,8 @@ describe('normalizeTagName invariants (fast-check)', () => {
         );
     });
 
-    it('never leaves a leading # (documented contract)', () => {
-        fc.assert(
+    it('never leaves a leading # (documented contract)', async () => {
+        await fc.assert(
             fc.property(anyText, (s) => {
                 expect(normalizeTagName(s).startsWith('#')).toBe(false);
             }),
@@ -41,8 +41,8 @@ describe('normalizeTagName invariants (fast-check)', () => {
         );
     });
 
-    it('never throws for any string input', () => {
-        fc.assert(
+    it('never throws for any string input', async () => {
+        await fc.assert(
             fc.property(anyText, (s) => {
                 expect(typeof normalizeTagName(s)).toBe('string');
             }),
@@ -79,8 +79,8 @@ const existingValueGen = fc.oneof(
 const incomingGen = fc.array(fc.string({ maxLength: 30 }), { maxLength: 8 });
 
 describe('mergeTagsIntoList invariants (fast-check)', () => {
-    it('never throws for any existing shape and any incoming array', () => {
-        fc.assert(
+    it('never throws for any existing shape and any incoming array', async () => {
+        await fc.assert(
             fc.property(existingValueGen, incomingGen, (existing, incoming) => {
                 expect(() => mergeTagsIntoList(existing, incoming)).not.toThrow();
             }),
@@ -88,8 +88,8 @@ describe('mergeTagsIntoList invariants (fast-check)', () => {
         );
     });
 
-    it('output has no duplicates under normalizeTagName (case-insensitive dedup)', () => {
-        fc.assert(
+    it('output has no duplicates under normalizeTagName (case-insensitive dedup)', async () => {
+        await fc.assert(
             fc.property(existingValueGen, incomingGen, (existing, incoming) => {
                 const out = mergeTagsIntoList(existing, incoming);
                 const keys = out.map(normalizeTagName);
@@ -99,8 +99,8 @@ describe('mergeTagsIntoList invariants (fast-check)', () => {
         );
     });
 
-    it('no output entry starts with # (documented contract)', () => {
-        fc.assert(
+    it('no output entry starts with # (documented contract)', async () => {
+        await fc.assert(
             fc.property(existingValueGen, incomingGen, (existing, incoming) => {
                 const out = mergeTagsIntoList(existing, incoming);
                 for (const t of out) expect(t.startsWith('#')).toBe(false);
@@ -109,8 +109,8 @@ describe('mergeTagsIntoList invariants (fast-check)', () => {
         );
     });
 
-    it('never grows beyond existing+incoming count — can only shrink via dedup', () => {
-        fc.assert(
+    it('never grows beyond existing+incoming count — can only shrink via dedup', async () => {
+        await fc.assert(
             fc.property(existingValueGen, incomingGen, (existing, incoming) => {
                 const out = mergeTagsIntoList(existing, incoming);
                 // A scalar string existing value is split on comma/whitespace
@@ -129,8 +129,8 @@ describe('mergeTagsIntoList invariants (fast-check)', () => {
         );
     });
 
-    it('every non-empty existing or incoming tag survives by normalized key — no silent data loss', () => {
-        fc.assert(
+    it('every non-empty existing or incoming tag survives by normalized key — no silent data loss', async () => {
+        await fc.assert(
             fc.property(existingValueGen, incomingGen, (existing, incoming) => {
                 const out = mergeTagsIntoList(existing, incoming);
                 const outKeys = new Set(out.map(normalizeTagName));
@@ -150,8 +150,8 @@ describe('mergeTagsIntoList invariants (fast-check)', () => {
         );
     });
 
-    it('is idempotent when merging its own output with nothing new', () => {
-        fc.assert(
+    it('is idempotent when merging its own output with nothing new', async () => {
+        await fc.assert(
             fc.property(existingValueGen, incomingGen, (existing, incoming) => {
                 const out = mergeTagsIntoList(existing, incoming);
                 expect(mergeTagsIntoList(out, [])).toEqual(out);
@@ -243,8 +243,8 @@ const wellFormedGen = fc
 const modeGen = fc.constantFrom<'remove-hash' | 'remove-tag'>('remove-hash', 'remove-tag');
 
 describe('applyBodyTagRemoval invariants (fast-check)', () => {
-    it('never throws for arbitrary body/candidates/mode — including malformed offsets', () => {
-        fc.assert(
+    it('never throws for arbitrary body/candidates/mode — including malformed offsets', async () => {
+        await fc.assert(
             fc.property(
                 fc.string({ maxLength: 300 }),
                 fc.array(
@@ -274,8 +274,8 @@ describe('applyBodyTagRemoval invariants (fast-check)', () => {
         );
     });
 
-    it('accounts for every candidate exactly once: applied + skippedStale === length', () => {
-        fc.assert(
+    it('accounts for every candidate exactly once: applied + skippedStale === length', async () => {
+        await fc.assert(
             fc.property(wellFormedGen, modeGen, ({ body, candidates }, mode) => {
                 const res = applyBodyTagRemoval(body, candidates, mode);
                 expect(res.applied + res.skippedStale).toBe(candidates.length);
@@ -284,8 +284,8 @@ describe('applyBodyTagRemoval invariants (fast-check)', () => {
         );
     });
 
-    it('well-formed, well-separated tags are always applied, never flagged stale', () => {
-        fc.assert(
+    it('well-formed, well-separated tags are always applied, never flagged stale', async () => {
+        await fc.assert(
             fc.property(wellFormedGen, modeGen, ({ body, candidates }, mode) => {
                 const res = applyBodyTagRemoval(body, candidates, mode);
                 expect(res.applied).toBe(candidates.length);
@@ -295,8 +295,8 @@ describe('applyBodyTagRemoval invariants (fast-check)', () => {
         );
     });
 
-    it('output never grows: text.length <= data.length', () => {
-        fc.assert(
+    it('output never grows: text.length <= data.length', async () => {
+        await fc.assert(
             fc.property(wellFormedGen, modeGen, ({ body, candidates }, mode) => {
                 const res = applyBodyTagRemoval(body, candidates, mode);
                 expect(res.text.length).toBeLessThanOrEqual(body.length);
@@ -305,8 +305,8 @@ describe('applyBodyTagRemoval invariants (fast-check)', () => {
         );
     });
 
-    it('remove-hash removes exactly one character per applied candidate', () => {
-        fc.assert(
+    it('remove-hash removes exactly one character per applied candidate', async () => {
+        await fc.assert(
             fc.property(wellFormedGen, ({ body, candidates }) => {
                 const res = applyBodyTagRemoval(body, candidates, 'remove-hash');
                 expect(body.length - res.text.length).toBe(res.applied);
@@ -315,8 +315,8 @@ describe('applyBodyTagRemoval invariants (fast-check)', () => {
         );
     });
 
-    it('remove-tag removes each full tag, plus at most one leading space per candidate', () => {
-        fc.assert(
+    it('remove-tag removes each full tag, plus at most one leading space per candidate', async () => {
+        await fc.assert(
             fc.property(wellFormedGen, ({ body, candidates }) => {
                 const res = applyBodyTagRemoval(body, candidates, 'remove-tag');
                 const totalTagChars = candidates.reduce((n, c) => n + c.tag.length, 0);
@@ -328,8 +328,8 @@ describe('applyBodyTagRemoval invariants (fast-check)', () => {
         );
     });
 
-    it('re-running on the already-modified text with the same candidates removes nothing more', () => {
-        fc.assert(
+    it('re-running on the already-modified text with the same candidates removes nothing more', async () => {
+        await fc.assert(
             fc.property(wellFormedGen, modeGen, ({ body, candidates }, mode) => {
                 const first = applyBodyTagRemoval(body, candidates, mode);
                 if (first.applied === 0) return; // nothing shifted — offsets are still valid, not under test
@@ -340,8 +340,8 @@ describe('applyBodyTagRemoval invariants (fast-check)', () => {
         );
     });
 
-    it('candidate order does not affect the result — internal sort handles any input order', () => {
-        fc.assert(
+    it('candidate order does not affect the result — internal sort handles any input order', async () => {
+        await fc.assert(
             fc.property(wellFormedGen, modeGen, ({ body, candidates }, mode) => {
                 const forward = applyBodyTagRemoval(body, candidates, mode);
                 const reversed = applyBodyTagRemoval(body, [...candidates].reverse(), mode);

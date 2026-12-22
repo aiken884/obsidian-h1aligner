@@ -7,6 +7,7 @@ import {
     getExcludePatternsDraft,
     normalizeSettings,
     parseIgnoreFolders,
+    formatFolderList,
     parseExcludePatterns,
     parseMaxFilenameLength,
     parseTagsToIgnoreForMove,
@@ -193,6 +194,23 @@ describe('parseIgnoreFolders', () => {
 
     it('keeps the enumeration comma 「、」 as part of a folder name', () => {
         expect(parseIgnoreFolders('合約、報價, 04.archive')).toEqual(['合約、報價', '04.archive']);
+    });
+});
+
+describe('folder names containing a separator', () => {
+    it('a backslash makes the separator part of the name', () => {
+        expect(parseIgnoreFolders('a\\,b, c\\;d; e\\，f\\；g')).toEqual(['a,b', 'c;d', 'e，f；g']);
+    });
+
+    it('a backslash alone is still the vault root, and a path backslash stays', () => {
+        expect(parseIgnoreFolders('\\, notes')).toEqual(['/', 'notes']);
+        expect(parseIgnoreFolders('a\\b, c')).toEqual(['a\\b', 'c']);
+    });
+
+    it('display then parse gives the same list back', () => {
+        const list = ['a,b', 'c;d', 'e，f', 'g；h', '/', 'plain', '合約、報價'];
+        expect(parseIgnoreFolders(formatFolderList(list))).toEqual(list);
+        expect(parseIgnoreFolders(formatFolderList(['old\\', 'x']))).toEqual(['old', 'x']);
     });
 });
 

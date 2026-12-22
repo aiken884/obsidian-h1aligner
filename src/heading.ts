@@ -9,8 +9,10 @@ import type { CachedMetadata } from 'obsidian';
  *     Obsidian's parser normalises both ATX and Setext into the cache.
  *     Empty-after-trim H1s are skipped, matching Strategy B's keep-scanning rule.
  *   - Strategy B (fallback): linear scan of raw markdown when the cache has no
- *     usable H1. ATX `# ` ONLY — Setext NOT parsed manually (per Q1). Lines
- *     the cache marks as comment/code/frontmatter are skipped.
+ *     usable H1. ATX `# ` ONLY — Setext NOT parsed manually (per Q1). Blocks
+ *     the cache marks as non-heading are skipped; `%%` / `$$` blocks and code
+ *     fences are skipped on their markers; a candidate after unvouched HTML is
+ *     refused ('unsure'): no name rather than a wrong one.
  *
  * Scan conformance notes (CommonMark):
  *   - A leading UTF-8 BOM is stripped before scanning (Windows tool exports).
@@ -21,7 +23,8 @@ import type { CachedMetadata } from 'obsidian';
  *   - An ATX closing sequence must be separated from the text by a space/tab,
  *     so `# C#` yields `C#`, while `# Title ###` yields `Title`.
  */
-export type HeadingSource = 'cache' | 'scan' | 'none';
+/** 'unsure': the scan saw a line it cannot vouch for, so no name at all. */
+export type HeadingSource = 'cache' | 'scan' | 'none' | 'unsure';
 
 export interface HeadingExtractionResult {
     h1: string | null;
@@ -123,48 +126,56 @@ export function extractFrontmatterTitle(
 const OPAQUE_BLOCKS: Record<string, RegExp> = {
     code: /^ {0,3}(`{3,}|~{3,})[^\n]*\n([\s\S]*\n)? {0,3}\1[`~]*[ \t]*$/,
     yaml: /^---[ \t]*\n([\s\S]*\n)?---[ \t]*$/,
-    comment: /^ {0,3}%%[\s\S]*%%[ \t]*$/,
+    html: /^ {0,3}</,
+    math: /^ {0,3}\$\$/,
+    footnoteDefinition: /^ {0,3}\[\^/,
 };
-/** An unclosed `%%` comment runs to the end of the file. */
-const COMMENT_OPENER = /^ {0,3}%%/;
-const LIST_OPENER = /^ {0,3}([-*+]|\d{1,9}[.)])[ \t]/;
 
 /**
- * `text` with the cached code/frontmatter/comment blocks blanked (line breaks
- * kept). The `%%` syntax is Obsidian's to decide: a block counts only when a
- * cached section says so and its offsets still frame such a block — a stale
- * cache blanks nothing. In a list that holds `%%`, the comment is not a
- * section of its own, so the list's indented lines are blanked (a column-0
- * heading would have ended the list).
+ * Whether `block` still looks like one `%%` comment (or an HTML comment): two
+ * markers framing it, or a single one with nothing but the block to the end.
+ */
+function isComment(block: string, rest: string): boolean {
+    if (/^ {0,3}<!--[\s\S]*-->[ \t]*$/.test(block)) return true;
+    if (!/^ {0,3}%%/.test(block)) return false;
+    const markers = block.split('%%').length - 1;
+    return markers === 1 ? rest.trim() === '' : markers === 2 && block.endsWith('%%');
+}
+
+/**
+ * `text` with the cached non-heading blocks (comment, code, frontmatter, HTML,
+ * math, footnote) blanked, line breaks kept. A block counts only when a cached
+ * section says so and its offsets still frame such a block. A comment may end
+ * mid-line (`%% tail`).
  */
 export function blankOpaqueBlocks(cache: CachedMetadata | null | undefined, text: string): string {
     let out = '';
     let from = 0;
     for (const { type, position } of cache?.sections ?? []) {
         const { start, end } = position;
-        const framed =
-            end.offset <= text.length &&
-            (start.offset === 0 || text[start.offset - 1] === '\n') &&
-            /^(\r?\n|$)/.test(text.slice(end.offset, end.offset + 2));
-        if (!framed) continue;
+        if (end.offset > text.length || (start.offset > 0 && text[start.offset - 1] !== '\n')) continue;
         const block = text.slice(start.offset, end.offset);
         const lf = block.replace(/\r\n/g, '\n');
-        let blanked: string;
-        if (
-            OPAQUE_BLOCKS[type]?.test(lf) ||
-            (type === 'comment' && COMMENT_OPENER.test(lf) && text.slice(end.offset).trim() === '')
-        ) {
-            blanked = block.replace(/[^\r\n]/g, '');
-        } else if (type === 'list' && LIST_OPENER.test(lf) && lf.includes('%%')) {
-            blanked = block.replace(/^[ \t].*$/gm, '');
-        } else {
-            continue;
-        }
-        out += text.slice(from, start.offset) + blanked;
+        const atLineEnd = /^(\r?\n|$)/.test(text.slice(end.offset, end.offset + 2));
+        const framed =
+            type === 'comment'
+                ? isComment(lf, text.slice(end.offset))
+                : atLineEnd && OPAQUE_BLOCKS[type]?.test(lf);
+        if (!framed) continue;
+        out += text.slice(from, start.offset) + block.replace(/[^\r\n]/g, '');
         from = end.offset;
     }
     return out + text.slice(from);
 }
+
+// Raw-scan guards, for text no cached section vouches for. `%%` and `$$` open
+// a block only at the start of a line (or list item) and close at the next
+// one; where an HTML block or an indented footnote ends is not guessed.
+const BLOCK_MARKER = /^ {0,3}(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(%%|\$\$)/;
+const LIST_MARKER = /^ {0,3}(?:[-*+]|\d{1,9}[.)])[ \t]+/;
+const HTML_LINE = /^ {0,3}(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?<(?:[!?/]|[A-Za-z][\w-]*(?=[\s/>]|$))/;
+const FOOTNOTE_LINE = /^ {0,3}\[\^[^\]]*\]:/;
+const oddCount = (line: string, marker: string): boolean => line.split(marker).length % 2 === 0;
 
 export function extractFirstH1(
     cache: CachedMetadata | null | undefined,
@@ -190,6 +201,11 @@ export function extractFirstH1(
         const lines = blankOpaqueBlocks(cache, text).split(/\r?\n/);
         let fence: { char: string; len: number } | null = null;
         let inFrontmatter = false;
+        let marker: string | null = null; // open `%%` or `$$`
+        let markerNested = false; // opened inside a list item
+        let fenceNested = false;
+        let html = false;
+        let footnote = false;
 
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
@@ -206,8 +222,26 @@ export function extractFirstH1(
                 continue;
             }
 
+            // Comment and math blocks (never inside a fence)
+            if (!fence) {
+                // An unindented heading has left the list, and its block with it.
+                if (marker && markerNested && /^#/.test(line)) marker = null;
+                if (marker) {
+                    if (oddCount(line, marker)) marker = null;
+                    continue;
+                }
+                const [prefix = '', opener] = line.match(BLOCK_MARKER) ?? [];
+                if (opener && oddCount(line, opener)) {
+                    marker = opener;
+                    markerNested = prefix.trim() !== opener;
+                    continue;
+                }
+            }
+
             // Fenced code blocks
-            const f = line.match(FENCE_LINE);
+            // A fence may open on the list marker line itself.
+            if (fence && fenceNested && /^#/.test(line)) fence = null;
+            const f: RegExpMatchArray | null = (fence ? line : line.replace(LIST_MARKER, '')).match(FENCE_LINE);
             if (fence) {
                 const closes =
                     f !== null &&
@@ -221,9 +255,13 @@ export function extractFirstH1(
                 // Backtick openers may not contain a backtick in the info string.
                 if (!(f[1][0] === '`' && f[2].includes('`'))) {
                     fence = { char: f[1][0], len: f[1].length };
+                    fenceNested = LIST_MARKER.test(line);
                     continue;
                 }
             }
+
+            html = html || HTML_LINE.test(line);
+            footnote = footnote || FOOTNOTE_LINE.test(line);
 
             if (ATX_H1_EMPTY.test(line)) {
                 // Empty H1 (`#`, `# #`, `# ##`) — keep scanning.
@@ -233,6 +271,9 @@ export function extractFirstH1(
             if (m) {
                 const t = m[1].trim();
                 if (t) {
+                    if (html || (footnote && /^[ \t]/.test(line))) {
+                        return { h1: null, source: 'unsure' };
+                    }
                     return { h1: t, source: 'scan' };
                 }
                 // Empty H1 — keep scanning (might find a non-empty later).

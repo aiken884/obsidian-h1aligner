@@ -249,18 +249,37 @@ export function normalizeSettings(raw: unknown): H1AlignerSettings {
 /**
  * Parse the folder text fields (ignore / include).
  * Separators: ASCII and full-width comma/semicolon. NOT the CJK enumeration
- * comma 「、」, which is common inside folder names. '/' (or '\') survives as
- * the vault-root marker.
+ * comma 「、」, which is common inside folder names. A backslash right after
+ * other text makes the next separator part of the name (`a\,b`); '/' (or a
+ * lone '\') survives as the vault-root marker.
  */
 export function parseIgnoreFolders(input: string): string[] {
-    return input
-        .split(/[,;，；]+/)
+    const entries = [''];
+    for (const token of input.match(/\\[,;，；]|[\s\S]/g) ?? []) {
+        if (token.length === 2) {
+            // A backslash on its own is the root marker, not an escape.
+            if (entries[entries.length - 1].trim()) entries[entries.length - 1] += token[1];
+            else entries.splice(-1, 1, '\\', '');
+        } else if (/[,;，；]/.test(token)) {
+            entries.push('');
+        } else {
+            entries[entries.length - 1] += token;
+        }
+    }
+    return entries
         .map((s) => {
             const trimmed = s.trim();
             if (trimmed === '/' || trimmed === '\\') return '/';
             return trimmed.replace(/\/+$/, '');
         })
         .filter((s) => s.length > 0);
+}
+
+/** Text-field form of a stored folder list; parseIgnoreFolders reads it back. */
+export function formatFolderList(folders: string[]): string {
+    return folders
+        .map((f) => (f === '\\' ? '/' : f.replace(/\\+$/, '').replace(/[,;，；]/g, '\\$&')))
+        .join(', ');
 }
 
 /** Compare-form for ignore/include entries (`/` stays `/`; leading slashes drop). */

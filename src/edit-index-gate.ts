@@ -16,10 +16,13 @@
  * carrying exactly that text may finish the wait; any other data (a synced
  * write) abandons it, so it never renames.
  *
+ * Every local edit is remembered until its text is indexed, so other renames
+ * can ask isCurrent() before trusting the cache.
+ *
  * Keyed by the TFile object, which Obsidian keeps across renames.
  */
 import type { CachedMetadata, TFile } from 'obsidian';
-import { blankOpaqueBlocks } from './heading';
+import { blankOpaqueBlocks, extractFirstH1 } from './heading';
 
 export const INDEX_FALLBACK_MS = 5000;
 
@@ -39,8 +42,8 @@ function normalize(text: string): string {
     return text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
 }
 
-/** A line that could be an H1: ATX `# `, or a Setext `===` underline. */
-const H1_LOOKING_LINE = /^ {0,3}(#([ \t]|$)|=+[ \t]*$)/m;
+/** A Setext H1 underline below some text (the raw scan does not read Setext). */
+const SETEXT_H1 = /\S.*\n {0,3}=+[ \t]*$/m;
 
 /**
  * Whether `cache` can be the index of `text`, as far as the H1 goes: the
@@ -52,7 +55,13 @@ export function cacheMatches(cache: CachedMetadata | null, text: string): boolea
     if (!cache) return false;
     const body = text.replace(/^\uFEFF/, '');
     const h1 = cache.headings?.find((h) => h.level === 1 && h.heading.trim());
-    if (!h1) return !H1_LOOKING_LINE.test(normalize(blankOpaqueBlocks(cache, body)));
+    if (!h1) {
+        // The same scan that would name the note, plus Setext.
+        return (
+            extractFirstH1(cache, body).source === 'none' &&
+            !SETEXT_H1.test(normalize(blankOpaqueBlocks(cache, body)))
+        );
+    }
     const { start, end } = h1.position;
     return (
         (start.offset === 0 || body[start.offset - 1] === '\n') &&
@@ -83,6 +92,7 @@ export class EditIndexGate {
         if (entry.expected !== undefined && normalize(data) !== entry.expected) {
             const { abandoned } = entry;
             this.cancel(file);
+            entry.indexed = data;
             abandoned?.();
             return;
         }
@@ -105,14 +115,31 @@ export class EditIndexGate {
         await this.settleIfCurrent(file, entry);
     }
 
+    /** Drop a wait. The note stays known as edited until it is indexed. */
     cancel(file: TFile): void {
-        window.clearTimeout(this.entries.get(file)?.timer);
-        this.entries.delete(file);
+        const entry = this.entries.get(file);
+        if (!entry) return;
+        window.clearTimeout(entry.timer);
+        entry.done = entry.abandoned = entry.expected = undefined;
     }
 
     cancelAll(): void {
-        for (const entry of this.entries.values()) window.clearTimeout(entry.timer);
-        this.entries.clear();
+        for (const file of this.entries.keys()) this.cancel(file);
+    }
+
+    /** May the cache be used right now? False while local typing is unindexed. */
+    async isCurrent(file: TFile): Promise<boolean> {
+        const entry = this.entries.get(file);
+        if (!entry) return true;
+        const disk = await this.read(file);
+        const current = this.editorText(file) ?? disk;
+        if (this.entries.get(file) !== entry || current === undefined) return false;
+        if (entry.indexed !== undefined && normalize(entry.indexed) === normalize(current)) return true;
+        return (
+            disk !== undefined &&
+            normalize(disk) === normalize(current) &&
+            cacheMatches(this.cacheOf(file), disk)
+        );
     }
 
     private async settleIfCurrent(file: TFile, entry: Entry): Promise<void> {

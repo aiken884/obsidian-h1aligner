@@ -338,3 +338,56 @@ describe('extractFirstH1 and %% comments', () => {
         expect(extractFirstH1({}, 'text\n# Typed\n').h1).toBe('Typed');
     });
 });
+
+describe('raw-content scan: prefer no name over a wrong name', () => {
+    const at = (start: number, end: number) => ({
+        start: { line: 0, col: 0, offset: start },
+        end: { line: 0, col: 0, offset: end },
+    });
+    const cacheOf = (...sections: [string, number, number][]): CachedMetadata => ({
+        sections: sections.map(([type, s, e]) => ({ type, position: at(s, e) })),
+    });
+    const h1 = (text: string, cache: CachedMetadata | null = null) => extractFirstH1(cache, text).h1;
+
+    it.each([
+        ['closed comment', '%%\n# hidden\n%%\n'],
+        ['unclosed comment', '%%timeit\n\n# x\n'],
+        ['closing line with more text', '%%\n# hidden\n%% tail\n'],
+        ['comment in a list', '- item\n\n  %%\n  # hidden\n  %%\n'],
+        ['math block', '$$\n# x\n$$\n'],
+        ['html block', '<div>\n# x\n</div>\n'],
+        ['html comment', '<!--\n# x\n-->\n'],
+        ['footnote', '[^1]: a\n\n  # x\n'],
+        ['fence on the list marker line', '- ```\n  # x\n  ```\n'],
+        ['html block in a list', '- <div>\n  # x\n  </div>\n'],
+    ])('no cache: %s gives no name', (_name, text) => {
+        expect(h1(text)).toBeNull();
+    });
+
+    it.each([
+        ['fence on the list marker line', '- ```\n  x\n  ```\n# Real\n'],
+        ['an unclosed fence in a list', '- ```\n\n# Real\n'],
+        ['a percent sign', '- progress 100%%\n\n  # Real\n'],
+        ['one-line comment', '%% note %%\n# Real\n'],
+        ['closed comment first', '%%\n# hidden\n%%\n\n# Real\n'],
+        ['two bare markers', '%%\n%%\n# Real\n'],
+        ['closed math first', '$$\nx\n$$\n# Real\n'],
+        ['html after the heading', '# Real\n<br>\n'],
+        ['autolink', '<https://example.com>\n# Real\n'],
+        ['footnote before a heading', '[^1]: a\n# Real\n'],
+        ['heading containing %%', '# Real\ntext\n'],
+    ])('no cache: an ordinary note with %s is still named', (_name, text) => {
+        expect(h1(text)).toBe('Real');
+    });
+
+    it('cached blocks are skipped, so a later heading (or title) can be used', () => {
+        expect(h1('<div>\n# x\n</div>\n\n# Real\n', cacheOf(['html', 0, 16]))).toBe('Real');
+        expect(extractFirstH1(cacheOf(['html', 0, 16]), '<div>\n# x\n</div>\n').source).toBe('none');
+        expect(extractFirstH1(cacheOf(['yaml', 0, 20], ['html', 21, 37]), '---\ntitle: Title\n---\n<div>\n# x\n</div>\n').source).toBe('none');
+        expect(extractFirstH1(cacheOf(['comment', 0, 14]), '%%\n# hidden\n%% tail\n').source).toBe('none');
+    });
+
+    it('a stale comment section whose offsets happen to fit does not hide the H1', () => {
+        expect(h1('%%\n%%\n# Real\n', cacheOf(['comment', 0, 12]))).toBe('Real');
+    });
+});

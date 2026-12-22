@@ -1,6 +1,7 @@
 import { Notice, Plugin, TFile, TFolder, getLanguage, normalizePath } from 'obsidian';
 import { RenameService, foldName } from './rename-service';
 import { getEditorContent } from './editor-content';
+import { renameKeepingCase } from './case-rename';
 import { EditIndexGate } from './edit-index-gate';
 import { isLockValue } from './heading';
 import {
@@ -109,6 +110,7 @@ export default class H1AlignerPlugin extends Plugin {
             () => this.settings,
             this.history,
             (file) => getEditorContent(this.app, file),
+            (file) => this.editGate.isCurrent(file),
         );
 
         this.addSettingTab(new H1AlignerSettingTab(this.app, this));
@@ -156,9 +158,11 @@ export default class H1AlignerPlugin extends Plugin {
         // which would otherwise cascade or rename from half-typed remote H1s.
         this.registerEvent(
             this.app.workspace.on('editor-change', (_editor, info) => {
-                if (!this.settings.onboardingShown) return; // consent pending
                 const file = (info as { file?: TFile | null } | null)?.file ?? null;
                 if (!(file instanceof TFile)) return;
+                // Every mode: no rename may use the cache until this is indexed.
+                this.editGate.edited(file);
+                if (!this.settings.onboardingShown) return; // consent pending
                 // Tracked for every mode: the tag move must treat a recently
                 // edited note as "typing in progress" even when the rename
                 // that fires is file-open-sourced (both mode can overwrite a
@@ -211,7 +215,7 @@ export default class H1AlignerPlugin extends Plugin {
                     menu.addItem((item) => {
                         item.setTitle(t('menu.renameFromH1'))
                             .setIcon('heading-1')
-                            .onClick(() => void this.triggerRename(file, /* manual */ true, 'manual'));
+                            .onClick(() => void this.renameByHand(file));
                     });
                 }
             }),
@@ -226,7 +230,7 @@ export default class H1AlignerPlugin extends Plugin {
                 const file = this.app.workspace.getActiveFile();
                 if (!file || !this.manualEligible(file)) return false;
                 if (!checking) {
-                    void this.triggerRename(file, /* manual */ true, 'manual');
+                    void this.renameByHand(file);
                 }
                 return true;
             },
@@ -318,7 +322,6 @@ export default class H1AlignerPlugin extends Plugin {
             return;
         }
         this.pendingRenameSource.set(file, source);
-        if (source === 'edit') this.editGate.edited(file);
         // Re-validated at fire time (and again after waiting for the index):
         // the user may have switched the trigger mode or moved the file out
         // of scope meanwhile.
@@ -338,7 +341,7 @@ export default class H1AlignerPlugin extends Plugin {
             file,
             () => {
                 if (source !== 'edit') {
-                    run();
+                    void this.whenCurrent(file, run, () => this.pendingRenameSource.delete(file));
                 } else if (stillWanted()) {
                     // pendingRenameSource stays 'edit' while waiting, so a
                     // file-open in 'both' mode cannot cut in with a stale H1.
@@ -352,6 +355,30 @@ export default class H1AlignerPlugin extends Plugin {
             },
             delayMs,
         );
+    }
+
+    /**
+     * Run now if the cache can be trusted, else once the typed text is indexed
+     * (see edit-index-gate.ts).
+     */
+    private async whenCurrent(file: TFile, run: () => void, abandoned: () => void): Promise<void> {
+        if (await this.editGate.isCurrent(file)) run();
+        else void this.editGate.whenIndexed(file, run, abandoned);
+    }
+
+    /** The manual rename, waiting for the index when typing is still unsaved. */
+    private async renameByHand(file: TFile): Promise<void> {
+        const run = (): void => void this.triggerRename(file, /* manual */ true, 'manual');
+        if (await this.editGate.isCurrent(file)) {
+            run();
+            return;
+        }
+        // This request replaces whatever automatic rename was pending.
+        this.debouncer.cancel(file);
+        this.pendingRenameSource.delete(file);
+        new Notice(t('notice.manualWaiting'));
+        // Abandoned (the text changed under it): run() then reports why not.
+        void this.editGate.whenIndexed(file, run, run);
     }
 
     /** normalizePath, but preserving the '/'-means-vault-root convention. */
@@ -747,7 +774,7 @@ export default class H1AlignerPlugin extends Plugin {
             return;
         }
         try {
-            await this.app.fileManager.renameFile(file, record.from);
+            await renameKeepingCase(this.app, file, record.from);
             // Pop only after success so a failed undo can be retried and
             // never silently discards (or misdirects) the history.
             this.history.pop();

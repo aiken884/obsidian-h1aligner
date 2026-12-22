@@ -92,6 +92,8 @@ const en = {
     'batch.reason.collision': 'Target filename already exists',
     'batch.reason.duplicateTarget': 'Duplicate target in this batch',
     'batch.reason.inProgress': 'Already being renamed',
+    'batch.reason.notIndexed': 'Not indexed yet — try again in a moment',
+    'notice.manualWaiting': 'H1Aligner: waiting for Obsidian to save and index this note, then renaming (typing again cancels)',
     'batch.reason.error': 'Rename failed: {message}',
     'batch.reason.unknown': 'Unknown error',
     'batch.close': 'Close',
@@ -123,10 +125,10 @@ const en = {
     'set.scope.heading': 'Scope',
     'set.ignore.name': 'Ignore folders',
     'set.ignore.desc':
-        'Folder paths to ignore, separated by commas or semicolons (`,` `;` or full-width `，` `；`; prefix match; / means the vault root layer). Ignored folders are never auto-renamed, even if they also appear in Include. Ignore wins. The Obsidian config folder is always ignored. Default: .trash',
+        'Folder paths to ignore, separated by commas or semicolons (`,` `;` or full-width `，` `；`; write `\\\\,` for a comma inside a name; prefix match; / means the vault root layer). Ignored folders are never auto-renamed, even if they also appear in Include. Ignore wins. The Obsidian config folder is always ignored. Default: .trash',
     'set.include.name': 'Include only these folders',
     'set.include.desc':
-        'Whitelist, separated by commas or semicolons (`,` `;` or full-width `，` `；`). When non-empty, ONLY notes inside these folders are auto-renamed. You can list several, e.g. /, notes. Use / for the vault root layer (root files only). Leave empty to process the whole vault. Ignore takes priority if the same folder is in both lists. The manual rename command is not limited by this whitelist (Ignore still applies).',
+        'Whitelist, separated by commas or semicolons (`,` `;` or full-width `，` `；`; write `\\\\,` for a comma inside a name). When non-empty, ONLY notes inside these folders are auto-renamed. You can list several, e.g. /, notes. Use / for the vault root layer (root files only). Leave empty to process the whole vault. Ignore takes priority if the same folder is in both lists. The manual rename command is not limited by this whitelist (Ignore still applies).',
     'set.scope.conflict.name': 'Folder list conflict',
     'set.scope.conflict':
         'These folders are in both Ignore and Include: {folders}. Ignore wins — they will not be auto-renamed. The manual command also skips ignored folders.',
@@ -290,6 +292,8 @@ const zhTW: Record<LocaleKey, string> = {
     'batch.reason.collision': '目標檔名已存在',
     'batch.reason.duplicateTarget': '本批次有重複目標檔名',
     'batch.reason.inProgress': '正在改名中',
+    'batch.reason.notIndexed': 'Obsidian 還沒索引完，請稍後再試',
+    'notice.manualWaiting': 'H1Aligner：等 Obsidian 存檔並索引完成後改名（繼續打字會取消）',
     'batch.reason.error': '改名失敗：{message}',
     'batch.reason.unknown': '未知錯誤',
     'batch.close': '關閉',
@@ -317,10 +321,10 @@ const zhTW: Record<LocaleKey, string> = {
     'set.scope.heading': '套用範圍',
     'set.ignore.name': '忽略資料夾',
     'set.ignore.desc':
-        '要忽略的資料夾路徑，用逗號或分號分隔（半形 , ; 或全形 ， ； 皆可；前綴比對；/ 代表 vault 根目錄層）。被忽略的資料夾即使也出現在「僅套用」裡，自動改名仍不會套用（忽略優先）。設定資料夾一律自動忽略。預設：.trash',
+        '要忽略的資料夾路徑，用逗號或分號分隔（半形 , ; 或全形 ， ； 皆可；名稱本身含逗號或分號時寫成 \\\\, ；前綴比對；/ 代表 vault 根目錄層）。被忽略的資料夾即使也出現在「僅套用」裡，自動改名仍不會套用（忽略優先）。設定資料夾一律自動忽略。預設：.trash',
     'set.include.name': '僅套用於這些資料夾',
     'set.include.desc':
-        '白名單，用逗號或分號分隔多個資料夾（半形 , ; 或全形 ， ； 皆可）。填寫後「只有」這些資料夾內的筆記會被自動改名。可同時列出多個，例如：/, notes。輸入 / 代表 vault 根目錄那一層（不含子資料夾）；留空則套用整個 vault。若同一資料夾也在「忽略資料夾」裡，忽略優先。手動指令不受此白名單限制（仍受忽略清單限制）。',
+        '白名單，用逗號或分號分隔多個資料夾（半形 , ; 或全形 ， ； 皆可；名稱本身含逗號或分號時寫成 \\\\, ）。填寫後「只有」這些資料夾內的筆記會被自動改名。可同時列出多個，例如：/, notes。輸入 / 代表 vault 根目錄那一層（不含子資料夾）；留空則套用整個 vault。若同一資料夾也在「忽略資料夾」裡，忽略優先。手動指令不受此白名單限制（仍受忽略清單限制）。',
     'set.scope.conflict.name': '資料夾清單衝突',
     'set.scope.conflict':
         '這些資料夾同時出現在「忽略」與「僅套用」：{folders}。忽略優先，自動改名不會套用。手動指令也會跳過被忽略的資料夾。',
@@ -478,6 +482,8 @@ const ja: Record<LocaleKey, string> = {
     'batch.reason.collision': 'リネーム先のファイル名はすでに存在',
     'batch.reason.duplicateTarget': 'この一括処理内でリネーム先が重複',
     'batch.reason.inProgress': 'すでにリネーム中',
+    'batch.reason.notIndexed': 'インデックスがまだ完了していません。少し待ってから再試行してください',
+    'notice.manualWaiting': 'H1Aligner：Obsidian の保存とインデックス完了後にリネームします（入力を続けると取り消されます）',
     'batch.reason.error': 'リネームに失敗：{message}',
     'batch.reason.unknown': '不明なエラー',
     'batch.close': '閉じる',
@@ -505,10 +511,10 @@ const ja: Record<LocaleKey, string> = {
     'set.scope.heading': '適用範囲',
     'set.ignore.name': '除外フォルダ',
     'set.ignore.desc':
-        '除外するフォルダパス。カンマまたはセミコロンで区切ります（半角 , ; または全角 ， ；。前方一致。/ はルート階層）。除外フォルダは「対象をこれらのフォルダに限定」に含まれていても自動リネームされません（除外が優先）。設定フォルダは常に無視されます。デフォルト：.trash',
+        '除外するフォルダパス。カンマまたはセミコロンで区切ります（半角 , ; または全角 ， ；。名前に含まれる区切り文字は \\\\, のように書きます。前方一致。/ はルート階層）。除外フォルダは「対象をこれらのフォルダに限定」に含まれていても自動リネームされません（除外が優先）。設定フォルダは常に無視されます。デフォルト：.trash',
     'set.include.name': '対象をこれらのフォルダに限定',
     'set.include.desc':
-        'ホワイトリスト。フォルダはカンマまたはセミコロンで区切ります（半角 , ; または全角 ， ；）。指定すると、これらのフォルダ内のノート「のみ」自動リネームされます。複数指定可（例: /, notes）。/ は保管庫のルート階層（サブフォルダを除く）を意味します。空欄で保管庫全体が対象になります。同じフォルダが除外リストにもある場合は除外が優先します。手動コマンドはこのホワイトリストに制限されません（除外リストは適用されます）。',
+        'ホワイトリスト。フォルダはカンマまたはセミコロンで区切ります（半角 , ; または全角 ， ；。名前に含まれる区切り文字は \\\\, のように書きます）。指定すると、これらのフォルダ内のノート「のみ」自動リネームされます。複数指定可（例: /, notes）。/ は保管庫のルート階層（サブフォルダを除く）を意味します。空欄で保管庫全体が対象になります。同じフォルダが除外リストにもある場合は除外が優先します。手動コマンドはこのホワイトリストに制限されません（除外リストは適用されます）。',
     'set.scope.conflict.name': 'フォルダリストの衝突',
     'set.scope.conflict':
         '次のフォルダが除外と対象の両方にあります: {folders}。除外が優先され、自動リネームされません。手動コマンドも除外フォルダはスキップします。',

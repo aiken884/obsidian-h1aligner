@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { CachedMetadata } from 'obsidian';
 import { cacheMatches, EditIndexGate, INDEX_FALLBACK_MS } from '../src/edit-index-gate';
+import { blankOpaqueBlocks } from '../src/heading';
 
 const file = { path: 'a.md' } as any;
 
@@ -105,7 +106,7 @@ describe('EditIndexGate', () => {
     // rule out), so only the text it saw may still finish the wait.
     it('fallback mismatch: a different changed (synced write) abandons the wait', async () => {
         const abandoned = vi.fn<() => void>();
-        buffer = disk = '- item\n  ```\n  # comment\n  ```\n';
+        buffer = disk = '<div>\n# comment\n</div>\n';
         cache = {};
         await gate.whenIndexed(file, done, abandoned);
         await fallback();
@@ -115,8 +116,31 @@ describe('EditIndexGate', () => {
         await changed(disk);
         expect(done).not.toHaveBeenCalled();
         expect(abandoned).toHaveBeenCalledTimes(1);
-        await changed('- item\n  ```\n  # comment\n  ```\n');
+        await changed('<div>\n# comment\n</div>\n');
         expect(done).not.toHaveBeenCalled();
+    });
+
+    // isCurrent: may a rename that did not wait use the cache?
+    it('is current until a local edit, and again once that text is indexed', async () => {
+        const other = { path: 'b.md' } as any;
+        expect(await gate.isCurrent(other)).toBe(true);
+        expect(await gate.isCurrent(file)).toBe(false); // unsaved
+        disk = '# New\n';
+        expect(await gate.isCurrent(file)).toBe(false); // saved, not indexed
+        cache = cacheFor(disk);
+        await changed(disk);
+        expect(await gate.isCurrent(file)).toBe(true);
+    });
+
+    it('is current when nothing was saved and the cache fits (typed, then undone)', async () => {
+        buffer = disk;
+        expect(await gate.isCurrent(file)).toBe(true);
+    });
+
+    it('cancel drops the wait but still knows the note is unindexed', async () => {
+        await gate.whenIndexed(file, done);
+        gate.cancelAll();
+        expect(await gate.isCurrent(file)).toBe(false);
     });
 
     it('fallback: edit still unsaved, or file unreadable → no run', async () => {
@@ -168,7 +192,8 @@ describe('cacheMatches', () => {
             const text = `${block}\n\nbody\n`;
             const cache = { sections: [section(type, text, block)] };
             expect(cacheMatches(cache, text), block).toBe(true);
-            expect(cacheMatches(cache, text.replace(/\n/g, '\r\n')), 'stale offsets').toBe(false);
+            const crlf = text.replace(/\n/g, '\r\n');
+            expect(blankOpaqueBlocks(cache, crlf), 'stale offsets').toBe(crlf);
             expect(cacheMatches(cache, `${text}# Real\n`), 'H1 outside').toBe(false);
         }
     });

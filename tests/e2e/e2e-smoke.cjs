@@ -1932,12 +1932,12 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     await sleep(160);
     t41.plugin._commands.find((c) => c.id === 'rename-active-file-from-h1').checkCallback(false);
     await sleep(40);
-    assert.equal(t41.app._renameCalls.at(-1).to, 'notes/C Mid.md', 'setup: manual rename from the cached H1');
+    assert.equal(t41.app._renameCalls.length, 0, 'the cached H1 is stale: nothing yet');
     save(t41.app, f41, '# C Final\n');
     index(t41.app, f41);
     await sleep(40);
-    assert.equal(t41.app._renameCalls.at(-1).to, 'notes/C Final.md', 'the newer edit still lands');
-    console.log('✓ 41. 外掛自己的改名不會取消使用者較新的等待');
+    assert.deepEqual(t41.app._renameCalls, [{ from: 'notes/c-start.md', to: 'notes/C Final.md' }]);
+    console.log('✓ 41. 手動指令遇到未索引的輸入：等索引完成才改名');
 
     // --- 42: a wait left behind must not block a new file at the same path ---
     const t42 = await start10({ renameTrigger: 'both', fileOpenDebounceMs: 50 });
@@ -1994,8 +1994,8 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     };
     const t44 = await start10();
     const f44 = typeUndo(t44.app, 'snippet', SNIPPET, codeCache(SNIPPET, SNIPPET.trimEnd()));
-    // Same, but in a list item: not a section the check can rule out.
-    const LISTED = '- item\n  ```\n  # comment\n  ```\n';
+    // Same, but with a cache that cannot vouch for the block.
+    const LISTED = '<div>\n# comment\n</div>\n';
     const f44b = typeUndo(t44.app, 'listed', LISTED, { sections: [] });
     await sleep(5300);
     syncWrite(t44.app, f44, '# Remote\n');
@@ -2016,7 +2016,7 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     t45.app._ws['file-open'](f45);
     await sleep(100);
     assert.equal(t45.app._renameCalls.at(-1)?.to, 'notes/Opened.md');
-    // List item: a synced write abandons the wait, so file-open works again.
+    // Unvouched block: a synced write abandons the wait, so file-open works again.
     syncWrite(t45.app, f45b, '# Listed Remote\n');
     await sleep(40);
     assert.equal(t45.app._renameCalls.length, 1, 'the synced write itself does not rename');
@@ -2053,5 +2053,91 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     assert.deepEqual(t47.app._renameCalls, [], 'no name taken from a comment');
     console.log('✓ 47. 無 H1 筆記：%% 註解（含未閉合、清單內）內的 # 不拿來改名');
 
-    console.log('\nE2E smoke test: 67/67 scenarios passed（真實 production bundle main.js）');
+    // --- 48: measured on a device: '# ' inside an HTML block, title on ---
+    const HTML = '---\ntitle: "Title"\n---\n<div>\n# x\n</div>\n';
+    const htmlCache = () => ({
+        frontmatter: { title: 'Title' },
+        sections: [
+            { type: 'yaml', position: { start: { offset: 0 }, end: { offset: HTML.indexOf('\n<div>') } } },
+            { type: 'html', position: { start: { offset: HTML.indexOf('<div>') }, end: { offset: HTML.length - 1 } } },
+        ],
+    });
+    for (const trigger of ['edit', 'both']) {
+        const t = await start10({ renameTrigger: trigger, fileOpenDebounceMs: 50, useFrontmatterTitle: true });
+        const file = addFile(t.app, `notes/html-${trigger}.md`, HTML);
+        t.app._files.get(file.path).cache = htmlCache();
+        t.app._editors.set(file.path, HTML);
+        t.app._activeFile = file;
+        if (trigger === 'edit') typeAndIndex(t.app, file);
+        else t.app._ws['file-open'](file);
+        await sleep(200);
+        assert.deepEqual(t.app._renameCalls, [{ from: `notes/html-${trigger}.md`, to: 'notes/Title.md' }], trigger);
+    }
+    console.log('✓ 48. HTML 區塊內的 # 不拿來改名，開啟 title 時用 title（edit 與開檔）');
+
+    // --- 49: both mode, typed then undone, '# ' in a list-item fence: the wait ends ---
+    const FENCED = '- item\n  ```\n  # comment\n  ```\n';
+    const t49 = await start10({ renameTrigger: 'both', fileOpenDebounceMs: 50 });
+    const f49 = typeUndo(t49.app, 'list-fence', FENCED, { sections: [] });
+    await sleep(5300);
+    save(t49.app, f49, '# Later\n');
+    t49.app._files.get(f49.path).cache = { headings: [h1Heading('# Later\n', 'Later')] };
+    t49.app._editors.clear();
+    t49.app._ws['file-open'](f49);
+    await sleep(100);
+    assert.equal(t49.app._renameCalls.at(-1)?.to, 'notes/Later.md');
+    console.log('✓ 49. both 模式：清單內 code fence 的 # 不再讓等待卡住');
+
+    // --- 50: unindexed typing: manual, explain, batch, file-open and leave never use the old H1 ---
+    const run50 = (app, plugin, id) => {
+        const c = plugin._commands.find((x) => x.id === id);
+        if (c.checkCallback) c.checkCallback(false); else c.callback();
+    };
+    for (const trigger of ['manual', 'file-open', 'leave']) {
+        const t = await start10({ renameTrigger: trigger, fileOpenDebounceMs: 50 });
+        const f = editing(t.app, `Old ${trigger}`, `New ${trigger}`);
+        const other = addFile(t.app, 'notes/other.md', 'x\n');
+        if (trigger === 'manual') {
+            run50(t.app, t.plugin, 'explain-active-file');
+            await sleep(40);
+            assert.ok(notices.at(-1).includes('Not indexed yet'), notices.at(-1));
+            run50(t.app, t.plugin, 'batch-preview-renames');
+            await sleep(40);
+            assert.equal(t.app._renameCalls.length, 0);
+            run50(t.app, t.plugin, 'rename-active-file-from-h1');
+        } else if (trigger === 'file-open') {
+            t.app._ws['file-open'](f);
+        } else {
+            t.app._ws['file-open'](f);
+            t.app._activeFile = other;
+            t.app._ws['file-open'](other);
+        }
+        await sleep(120);
+        assert.equal(t.app._renameCalls.length, 0, `${trigger}: the old H1 is not used`);
+        save(t.app, f, `# New ${trigger}\n`);
+        index(t.app, f);
+        await sleep(60);
+        assert.deepEqual(t.app._renameCalls, [{ from: `notes/Old ${trigger}.md`, to: `notes/New ${trigger}.md` }], trigger);
+    }
+    console.log('✓ 50. 打字後未索引：手動、開檔、離開都等索引，不用舊 H1');
+
+    // --- 51: case-only rename on a case-insensitive store, then undo ---
+    const t51 = await start10({ renameTrigger: 'manual' });
+    const real51 = t51.app.fileManager.renameFile;
+    t51.app.fileManager.renameFile = async (file, to) => {
+        if (file.path.toLowerCase() === to.toLowerCase()) throw new Error('Destination file already exists!');
+        await real51(file, to);
+    };
+    const f51 = addFile(t51.app, 'notes/caseonly.md', '# CaseOnly\n', 'CaseOnly');
+    t51.app._activeFile = f51;
+    run50(t51.app, t51.plugin, 'rename-active-file-from-h1');
+    await sleep(60);
+    assert.equal(f51.path, 'notes/CaseOnly.md');
+    run50(t51.app, t51.plugin, 'undo-last-rename');
+    await sleep(60);
+    assert.equal(f51.path, 'notes/caseonly.md');
+    assert.equal(t51.app._files.size, 1);
+    console.log('✓ 51. 只改大小寫的改名與 Undo 在不分大小寫的儲存區成功');
+
+    console.log('\nE2E smoke test: 71/71 scenarios passed（真實 production bundle main.js）');
 })().catch((e) => { console.error('SMOKE TEST FAILED:', e); process.exit(1); });

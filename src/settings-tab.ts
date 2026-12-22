@@ -21,6 +21,7 @@ import { App, PluginSettingTab, Setting, type SettingDefinitionItem } from 'obsi
 import type H1AlignerPlugin from './main';
 import {
     conflictingScopeFolders,
+    formatFolderList,
     getExcludePatternsDraft,
     parseIgnoreFolders,
     parseMaxFilenameLength,
@@ -290,9 +291,9 @@ export class H1AlignerSettingTab extends PluginSettingTab {
     getControlValue(key: string): unknown {
         switch (key) {
             case 'ignoreFolders':
-                return this.plugin.settings.ignoreFolders.join(', ');
+                return formatFolderList(this.plugin.settings.ignoreFolders);
             case 'includeFolders':
-                return this.plugin.settings.includeFolders.join(', ');
+                return formatFolderList(this.plugin.settings.includeFolders);
             case 'tagsToIgnoreForMove':
                 return this.plugin.settings.tagsToIgnoreForMove.join(', ');
             default:
@@ -533,7 +534,7 @@ export class H1AlignerSettingTab extends PluginSettingTab {
         const folders = this.conflictingFolders();
         const hasConflict = folders.length > 0;
         this.conflictSetting.setDesc(
-            hasConflict ? t('set.scope.conflict', { folders: folders.join(', ') }) : '',
+            hasConflict ? t('set.scope.conflict', { folders: formatFolderList(folders) }) : '',
         );
         this.conflictSetting.settingEl.toggleClass('is-hidden', !hasConflict);
     }

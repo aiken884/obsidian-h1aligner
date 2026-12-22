@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { RenameService } from '../src/rename-service';
+import { RenameHistory } from '../src/history';
 import { DEFAULT_SETTINGS, type H1AlignerSettings } from '../src/settings';
 
 interface FakeTFile {
@@ -1004,5 +1005,61 @@ describe('frontmatter title: editor buffer ahead of disk (Mac #22 real timeline)
         const svc = new RenameService(app as any, () => settings, undefined, () => locked);
         const out = await svc.renameFromH1(file as any);
         expect(out.skipped).toBe('locked');
+    });
+});
+
+describe('case-only rename on a case-insensitive store', () => {
+    function setup(existing: string[]) {
+        const app = makeApp();
+        const file = makeFile({ basename: 'caseonly' });
+        const sib = existing.map((n) => ({ name: n }));
+        (file as any).parent = { path: '', children: [file, ...sib] };
+        app.metadataCache.getFileCache.mockReturnValue({ headings: [{ level: 1, heading: 'CaseOnly' }] });
+        app.fileManager.renameFile.mockImplementation(async (f: FakeTFile, to: string) => {
+            if (f.path.toLowerCase() === to.toLowerCase()) throw new Error('Destination file already exists!');
+            f.path = to;
+        });
+        const history = new RenameHistory();
+        const settings = { ...DEFAULT_SETTINGS, preserveOldNameAsAlias: true };
+        return { app, file, history, svc: new RenameService(app as any, () => settings, history) };
+    }
+
+    it('succeeds, records one undo step and writes no alias', async () => {
+        const { app, file, history, svc } = setup([]);
+        const out = await svc.renameFromH1(file as any);
+        expect(out.error).toBeUndefined();
+        expect(file.path).toBe('CaseOnly.md');
+        expect(history.size).toBe(1);
+        expect(history.peek()).toMatchObject({ from: 'caseonly.md', to: 'CaseOnly.md' });
+        expect(app.fileManager.processFrontMatter).not.toHaveBeenCalled();
+    });
+
+    it('a different file that already has the name is never overwritten', async () => {
+        const { app, file, svc } = setup(['CASEONLY.md']);
+        const out = await svc.renameFromH1(file as any);
+        expect(out.skipped).toBe('collision');
+        expect(app.fileManager.renameFile).not.toHaveBeenCalled();
+    });
+});
+
+describe('a note whose index is behind', () => {
+    it('is skipped as not-indexed, also on a dry run, with no write', async () => {
+        const app = makeApp();
+        app.metadataCache.getFileCache.mockReturnValue({ headings: [{ level: 1, heading: 'Stale' }] });
+        const svc = new RenameService(app as any, () => DEFAULT_SETTINGS, undefined, undefined, async () => false);
+        for (const dryRun of [true, false]) {
+            const out = await svc.renameFromH1(makeFile({ basename: 'old' }) as any, { dryRun });
+            expect(out.skipped).toBe('not-indexed');
+        }
+        expect(app.fileManager.renameFile).not.toHaveBeenCalled();
+    });
+
+    it('a scan that cannot tell is not-indexed, and the title does not replace it', async () => {
+        const app = makeApp();
+        app.vault.read.mockResolvedValue('---\ntitle: T\n---\n<div>\n# x\n</div>\n');
+        app.vault.cachedRead.mockResolvedValue('---\ntitle: T\n---\n<div>\n# x\n</div>\n');
+        const svc = new RenameService(app as any, () => ({ ...DEFAULT_SETTINGS, useFrontmatterTitle: true }));
+        const out = await svc.renameFromH1(makeFile({ basename: 'old' }) as any);
+        expect(out.skipped).toBe('not-indexed');
     });
 });

@@ -26,6 +26,8 @@ export function describeSkipReason(reason: RenameSkipReason): string {
             return t('batch.reason.collision');
         case 'in-progress':
             return t('batch.reason.inProgress');
+        case 'not-indexed':
+            return t('batch.reason.notIndexed');
         case 'none':
             // Not a real skip reason (no localized mapping exists); kept
             // only so this switch stays exhaustive over RenameSkipReason.

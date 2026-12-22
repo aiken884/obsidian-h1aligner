@@ -53,7 +53,7 @@ Designed for people who care more about predictability than magic.
 
 ### Engineered like it matters
 
-H1Aligner is built with the level of care you'd expect from a tool that touches every filename in your vault. It ships with **574 automated tests** (including property-based fuzzing of the sanitiser and the experimental tag-mover across thousands of random inputs each), **67 end-to-end scenarios** driven against the real production bundle, mutation testing on the highest-risk logic to verify the tests actually catch regressions (not just execute the code), and continuous integration on every push to `main` and every pull request. It is verified on desktop and mobile, localised in **English, Traditional Chinese and Japanese** following your Obsidian language setting, and it is free and open source, MIT-licensed.
+H1Aligner is built with the level of care you'd expect from a tool that touches every filename in your vault. It ships with **613 automated tests** (including property-based fuzzing of the sanitiser and the experimental tag-mover across thousands of random inputs each), **71 end-to-end scenarios** driven against the real production bundle, mutation testing on the highest-risk logic to verify the tests actually catch regressions (not just execute the code), and continuous integration on every push to `main` and every pull request. It is verified on desktop and mobile, localised in **English, Traditional Chinese and Japanese** following your Obsidian language setting, and it is free and open source, MIT-licensed.
 
 ---
 
@@ -75,7 +75,7 @@ H1Aligner is built with the level of care you'd expect from a tool that touches 
 | Setting | Default | Notes |
 |---|---|---|
 | Rename trigger | On file open | The five modes above. The manual command always works. |
-| Ignore folders | `.trash` | Prefix match; `/` means the vault root layer. Separate several with commas or semicolons (`、` is part of a folder name, not a separator). Ignore wins over Include if the same folder is in both lists. The Obsidian config folder is always ignored automatically. |
+| Ignore folders | `.trash` | Prefix match; `/` means the vault root layer. Separate several with commas or semicolons (`、` is part of a folder name, not a separator; put a backslash before a comma or semicolon that belongs to a name, e.g. `a\,b`). Ignore wins over Include if the same folder is in both lists. The Obsidian config folder is always ignored automatically. |
 | Include only these folders | *(empty)* | Allowlist mode — when non-empty, only notes inside these folders are auto-renamed. Separate several with commas or semicolons (e.g. `/, notes`). `/` means the vault root layer (root files only). The manual command is not limited by this whitelist (Ignore still applies). |
 | Exclude filename patterns | `^\d{4}-\d{2}-\d{2}$` | One regex per line, tested against the note name (unanchored — use `^`/`$` for exact names). Invalid drafts are kept separate and pause new renames until fixed. The default protects date-named daily notes. |
 | Respect frontmatter lock | ✅ on | Notes with `h1aligner-lock: true` are never renamed — set it by hand, or use the command / right-click context menu. |
@@ -153,7 +153,9 @@ Backlinks update automatically because the plugin uses `app.fileManager.renameFi
 
 ## Behaviour notes
 
-**Case-only renames are intentional.** On case-insensitive, case-preserving filesystems (NTFS, APFS), `linker.md` with `# Linker` becomes `Linker.md` on the next trigger. Filename casing is part of the alignment contract; turn it off in settings if you prefer a still file tree.
+**Case-only renames are intentional.** On case-insensitive, case-preserving filesystems (NTFS, APFS), `linker.md` with `# Linker` becomes `Linker.md` on the next trigger. Filename casing is part of the alignment contract; turn it off in settings if you prefer a still file tree. Where the storage refuses such a rename (seen on Android), the note goes through a temporary name.
+
+**Unsaved typing is never used.** Obsidian saves and indexes about 2 seconds after you stop typing; until then a note is not renamed from its old H1 (manual, open and leave wait; previews say it is not indexed yet).
 
 **Manual commands always notify.** The Notice level setting only controls automatic renames. Manual invocations always report their outcome — including skip reasons like `no-h1`, `locked`, or `collision`.
 
@@ -196,9 +198,9 @@ Requires Obsidian 1.13.0+. Works on desktop and mobile (`isDesktopOnly: false`, 
 npm run dev            # watch-mode build
 npm run build          # type-check + production build
 npm run lint           # official obsidianmd eslint ruleset (community-scan clean)
-npm test               # 574 unit tests (vitest, incl. property-based)
+npm test               # 613 unit tests (vitest, incl. property-based)
 npm run test:coverage  # + v8 coverage report
-npm run test:e2e       # 67 E2E scenarios against the built bundle
+npm run test:e2e       # 71 E2E scenarios against the built bundle
 npm run test:mutation  # Stryker mutation testing (src/tag-mover.ts) — see docs/mutation-testing-tag-mover.md
 ```
 

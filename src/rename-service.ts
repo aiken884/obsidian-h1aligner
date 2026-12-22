@@ -29,6 +29,7 @@
 import { parseYaml } from 'obsidian';
 import type { App, TFile } from 'obsidian';
 import { extractFirstH1, extractFrontmatterTitle, hasFrontmatterLock, isLockValue } from './heading';
+import { renameKeepingCase } from './case-rename';
 import { sanitizeFileName } from './filename';
 import { renderNameTemplate } from './template';
 import type { H1AlignerSettings } from './settings';
@@ -49,7 +50,8 @@ export type RenameSkipReason =
     | 'same-name'
     | 'case-only'
     | 'collision'
-    | 'in-progress';
+    | 'in-progress'
+    | 'not-indexed';
 
 export interface RenameOutcome {
     skipped: RenameSkipReason;
@@ -94,6 +96,8 @@ export class RenameService {
         // Current text of a file open in an editor (undefined = not open).
         // Injected so the service stays testable without a workspace.
         private readonly getEditorContent: (file: TFile) => string | undefined = () => undefined,
+        // False while local typing is not indexed yet (edit-index-gate).
+        private readonly isIndexCurrent: (file: TFile) => Promise<boolean> = async () => true,
     ) {}
 
     /**
@@ -133,7 +137,7 @@ export class RenameService {
      */
     private static tagMoveEligible(this: void, outcome: RenameOutcome): boolean {
         if (outcome.error) return false;
-        return outcome.skipped !== 'locked' && outcome.skipped !== 'in-progress';
+        return !['locked', 'in-progress', 'not-indexed'].includes(outcome.skipped);
     }
 
     /**
@@ -321,6 +325,11 @@ export class RenameService {
                 }
             }
 
+            // Typed but not indexed: the cached H1 may be the previous one.
+            if (!(await this.isIndexCurrent(file))) {
+                return { skipped: 'not-indexed', newName: null };
+            }
+
             // Extract H1 — cache first, fall back to file read.
             // "Usable" mirrors extractFirstH1's Strategy A: a level-1 heading
             // whose text is non-empty after trim.
@@ -367,7 +376,9 @@ export class RenameService {
                     return { skipped: 'locked', newName: null };
                 }
             }
-            const extracted = extractFirstH1(cache, content).h1;
+            const { h1: extracted, source } = extractFirstH1(cache, content);
+            // Not the title either: an H1 may be there, and it would win.
+            if (source === 'unsure') return { skipped: 'not-indexed', newName: null };
             // Opt-in fallback: only when there is NO usable H1 (an H1 that
             // exists but sanitizes to empty is decided below, never replaced
             // by the title). Parsed from the raw content read above, never
@@ -446,7 +457,7 @@ export class RenameService {
             }
 
             // Execute — fileManager.renameFile updates backlinks atomically
-            await this.app.fileManager.renameFile(file, newPath);
+            await renameKeepingCase(this.app, file, newPath);
             // The live TFile goes into the record so undo can verify identity
             // (a path alone could later resolve to an unrelated new file).
             // The SAME object is both pushed to history and returned in the

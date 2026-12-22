@@ -42,5 +42,8 @@
         "eslint-plugin-obsidianmd": {
             "eslint": "$eslint"
         }
+    },
+    "allowScripts": {
+        "esbuild@0.28.2": true
     }
 }

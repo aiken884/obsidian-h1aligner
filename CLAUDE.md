@@ -11,8 +11,8 @@
 
 ## 發版
 
-- 已發布：**0.14.0**（階段三：活動紀錄 Copy 按鈕、沒有 H1 時用 frontmatter `title`，以及 edit 觸發舊 H1、手機首次啟用視窗兩項修正；2026-12-22，tag `0.14.0`，單元 554、E2E 63/63）。GitHub：https://github.com/aiken884/obsidian-h1aligner/releases/tag/0.14.0 。前一版 0.13.0（2026-10-20）。實機驗證與限制見 `docs/MOBILE-TESTING.md` Verification Log（iPhone #6／#22、實體 Android 未驗證）。設計：`docs/design-batch3-activity-copy-frontmatter-title.md`，審查紀錄：`docs/review-batch3.md`。
-- 下一版待辦（0.14.1）：窄邊界 N1／N2（筆記沒有 H1 但 code block 有 `# ` 行、打字後復原，可能讓之後同步寫入觸發改名或擋住 file-open 改名；Aiken 2026-12-22 同意不在 0.14.0 修）；`fast-check` 5（移除了預設匯出，需改測試引入寫法）。PR #9（TypeScript 7）要等 typescript-eslint 的 peer 放寬 `<6.1.0`。版本號由發版時 `npm version` 處理，功能分支上不要動 `package.json`／`manifest.json`／`versions.json`。
+- 已發布：**0.14.1**（2026-12-22，tag `0.14.1`；edit 觸發與 H1 判讀修正、只改大小寫改名、資料夾清單雙引號寫法；單元 647、E2E 75/75）。GitHub：https://github.com/aiken884/obsidian-h1aligner/releases/tag/0.14.1 。前一版 0.14.0（同日）。實機驗證與限制見 `docs/MOBILE-TESTING.md` Verification Log（實體 Android 未驗證）。
+- 待辦：PR #9（TypeScript 7）要等 typescript-eslint 的 peer 放寬 `<6.1.0`。版本號由發版時 `npm version` 處理，功能分支上不要動 `package.json`／`manifest.json`／`versions.json`。實機驗證只測有變動的部分（Aiken 2026-12-22）。
 - 0.13.x 熱修需要 Aiken 另行授權，才在 main 上做。合併與比較一律以 `origin/main` 為準（先 `git fetch`）。
 - 發版由 Home 執行（`npm version`、tag、GitHub release）。Home 沒有 GUI Obsidian（但可用 SSH 對 Mac 讀寫檔案；2026-11-17 實測 Mac 暫存目錄可寫入，TestVault 資料夾權限可寫）：`RELEASING.md` 的桌面 smoke test（含從上一版升級）、`docs/MOBILE-TESTING.md` 的桌面項目、發版後的 Post-release verification，要由 Mac／PC 或 Aiken 執行，結果記進 Verification Log。Mac 不必部署或更換 TestVault，除非 Aiken 要求。
 - 發版後要到開發者後台 `community.obsidian.md/developer/plugins/heading-aligner` 確認 Reviews 為 Completed／Passed；卡在 Pending 要按 **Review branch**（只有 Aiken 的帳號能登入）。

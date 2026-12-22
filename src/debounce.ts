@@ -2,10 +2,10 @@
  * debounce.ts — per-key debounce scheduler (no obsidian import; uses
  * window.* timers for popout-window compatibility — the test setup shims
  * `window` onto globalThis under Node). Used by main.ts to coalesce
- * file-open bursts per file path.
+ * trigger bursts per file.
  */
-export class KeyedDebouncer {
-    private readonly timers: Map<string, ReturnType<typeof setTimeout>> = new Map();
+export class KeyedDebouncer<K = string> {
+    private readonly timers: Map<K, ReturnType<typeof setTimeout>> = new Map();
 
     constructor(private readonly delayMs: number) {}
 
@@ -14,7 +14,7 @@ export class KeyedDebouncer {
      * `delayMs` overrides the constructor default for this call (used for
      * runtime-configurable debounce settings).
      */
-    schedule(key: string, fn: () => void, delayMs: number = this.delayMs): void {
+    schedule(key: K, fn: () => void, delayMs: number = this.delayMs): void {
         const existing = this.timers.get(key);
         if (existing !== undefined) window.clearTimeout(existing);
         this.timers.set(
@@ -26,7 +26,7 @@ export class KeyedDebouncer {
         );
     }
 
-    cancel(key: string): void {
+    cancel(key: K): void {
         const t = this.timers.get(key);
         if (t !== undefined) {
             window.clearTimeout(t);

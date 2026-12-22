@@ -4,26 +4,27 @@
  *
  * The edit debounce can expire before Obsidian's autosave (~2 s), when
  * metadataCache still describes the previous H1. A file counts as indexed
- * when the `data` of its last `metadataCache` 'changed' event equals its
- * current text (the open editor's content, else the file). Otherwise the
- * rename waits for the 'changed' event that makes it so.
+ * when the `data` of a `metadataCache` 'changed' event received after the
+ * last keystroke equals its current text (the open editor's content, else the
+ * file). Otherwise the rename waits for the 'changed' event that makes it so.
  *
  * 'changed' may never come (e.g. an edit typed and then undone leaves nothing
- * to save), so each wait has ONE fallback timer: if the file on disk then
- * matches the editor, the cache is current and the rename runs; if the edit is
- * still unsaved, it is dropped and the next edit starts over.
+ * to save), so each wait has ONE fallback check: it runs the rename only if
+ * the file matches the editor AND the cache matches that text. Disk == editor
+ * alone proves nothing about the cache (indexing can lag the save), so
+ * anything else keeps waiting for 'changed'.
  *
  * Keyed by the TFile object, which Obsidian keeps across renames.
  */
-import type { TFile } from 'obsidian';
+import type { CachedMetadata, TFile } from 'obsidian';
 
 export const INDEX_FALLBACK_MS = 5000;
 
 interface Entry {
-    /** `data` of the latest 'changed' event since the edit began. */
+    /** `data` of the latest 'changed' event since the last keystroke. */
     indexed?: string;
-    /** Set while a rename is waiting; `false` = gave up. */
-    done?: (indexed: boolean) => void;
+    /** Set while a rename is waiting. */
+    done?: () => void;
     timer?: number;
 }
 
@@ -32,24 +33,40 @@ function normalize(text: string): string {
     return text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
 }
 
+/** A line that could be an H1: ATX `# `, or a Setext `===` underline. */
+const H1_LOOKING_LINE = /^ {0,3}(#([ \t]|$)|=+[ \t]*$)/m;
+
+/**
+ * Whether `cache` can be the index of `text`, as far as the H1 goes: the
+ * cached H1 is still exactly the line(s) at its offsets, or neither has one.
+ * A consistency check only — the name always comes from the cache.
+ */
+export function cacheMatches(cache: CachedMetadata | null, text: string): boolean {
+    if (!cache) return false;
+    const body = text.replace(/^\uFEFF/, '');
+    const h1 = cache.headings?.find((h) => h.level === 1 && h.heading.trim());
+    if (!h1) return !H1_LOOKING_LINE.test(normalize(body));
+    const { start, end } = h1.position;
+    return (
+        (start.offset === 0 || body[start.offset - 1] === '\n') &&
+        /^(\r?\n|$)/.test(body.slice(end.offset, end.offset + 2)) &&
+        body.slice(start.offset, end.offset).includes(h1.heading.trim())
+    );
+}
+
 export class EditIndexGate {
     private readonly entries: Map<TFile, Entry> = new Map();
 
     constructor(
         private readonly editorText: (file: TFile) => string | undefined,
         private readonly fileText: (file: TFile) => Promise<string>,
-        private readonly fallbackMs: number = INDEX_FALLBACK_MS,
+        private readonly cacheOf: (file: TFile) => CachedMetadata | null,
     ) {}
 
-    /** A local edit: start (or keep) tracking, and abandon any wait. */
+    /** A keystroke: start tracking, forget older indexes, abandon any wait. */
     edited(file: TFile): void {
-        const entry = this.entries.get(file);
-        if (!entry) {
-            this.entries.set(file, {});
-            return;
-        }
-        window.clearTimeout(entry.timer);
-        entry.done = undefined;
+        window.clearTimeout(this.entries.get(file)?.timer);
+        this.entries.set(file, {});
     }
 
     /** metadataCache 'changed'. Ignored for files without a local edit. */
@@ -57,31 +74,17 @@ export class EditIndexGate {
         const entry = this.entries.get(file);
         if (!entry) return;
         entry.indexed = data;
-        const buffer = this.editorText(file);
-        if (buffer === undefined || normalize(buffer) === normalize(data)) {
-            this.settle(file, entry, true);
-        }
+        void this.settleIfCurrent(file, entry);
     }
 
-    /** Call `done(true)` once the file's current text is indexed. */
-    async whenIndexed(file: TFile, done: (indexed: boolean) => void): Promise<void> {
-        let entry = this.entries.get(file);
-        if (!entry) {
-            entry = {};
-            this.entries.set(file, entry);
-        }
+    /** Call `done` once the file's current text is indexed. */
+    async whenIndexed(file: TFile, done: () => void): Promise<void> {
+        const entry = this.entries.get(file) ?? {};
+        this.entries.set(file, entry);
         window.clearTimeout(entry.timer);
         entry.done = done;
-        entry.timer = window.setTimeout(() => void this.fallback(file, done), this.fallbackMs);
-        if (entry.indexed === undefined) return;
-        const current = this.editorText(file) ?? (await this.read(file));
-        // A 'changed' event or a new edit may have arrived during the read.
-        if (this.entries.get(file)?.done !== done || current === undefined) return;
-        if (normalize(entry.indexed) === normalize(current)) this.settle(file, entry, true);
-    }
-
-    isWaiting(file: TFile): boolean {
-        return this.entries.get(file)?.done !== undefined;
+        entry.timer = window.setTimeout(() => void this.fallback(file, entry), INDEX_FALLBACK_MS);
+        await this.settleIfCurrent(file, entry);
     }
 
     cancel(file: TFile): void {
@@ -94,22 +97,31 @@ export class EditIndexGate {
         this.entries.clear();
     }
 
-    private async fallback(file: TFile, done: (indexed: boolean) => void): Promise<void> {
-        const disk = await this.read(file);
-        const entry = this.entries.get(file);
-        if (!entry || entry.done !== done) return;
-        const buffer = this.editorText(file);
-        const saved =
-            disk !== undefined && (buffer === undefined || normalize(buffer) === normalize(disk));
-        this.settle(file, entry, saved);
+    private async settleIfCurrent(file: TFile, entry: Entry): Promise<void> {
+        const { done, indexed } = entry;
+        if (!done || indexed === undefined) return;
+        const current = this.editorText(file) ?? (await this.read(file));
+        // A keystroke, cancel or newer 'changed' may have arrived during the read.
+        if (this.entries.get(file) !== entry || entry.done !== done || entry.indexed !== indexed) return;
+        if (current !== undefined && normalize(indexed) === normalize(current)) {
+            this.settle(file, entry);
+        }
     }
 
-    private settle(file: TFile, entry: Entry, indexed: boolean): void {
+    private async fallback(file: TFile, entry: Entry): Promise<void> {
         const { done } = entry;
-        if (!done) return;
+        const disk = await this.read(file);
+        if (this.entries.get(file) !== entry || entry.done !== done || disk === undefined) return;
+        const buffer = this.editorText(file);
+        if (buffer !== undefined && normalize(buffer) !== normalize(disk)) return;
+        if (cacheMatches(this.cacheOf(file), disk)) this.settle(file, entry);
+    }
+
+    private settle(file: TFile, entry: Entry): void {
+        const { done } = entry;
         window.clearTimeout(entry.timer);
         this.entries.delete(file);
-        done(indexed);
+        done?.();
     }
 
     private async read(file: TFile): Promise<string | undefined> {

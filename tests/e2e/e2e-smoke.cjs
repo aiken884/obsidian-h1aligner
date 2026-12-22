@@ -253,6 +253,7 @@ function makeFakeApp() {
                     // since a rename changes the path, not the file body.
                     cache: oldEntry ? oldEntry.cache : null,
                 });
+                vaultHandlers.rename?.(file, renameCalls.at(-1).from);
             },
         },
         _ws: wsHandlers,
@@ -261,6 +262,13 @@ function makeFakeApp() {
         _files: files,
     };
     return app;
+}
+
+/** A cached H1 as Obsidian reports it: text plus the offsets of its line. */
+function h1Heading(content, heading) {
+    const start = Math.max(content.indexOf(`# ${heading}`), 0);
+    const end = start + heading.length + 2;
+    return { level: 1, heading, position: { start: { offset: start }, end: { offset: end } } };
 }
 
 function addFile(app, p, content, h1InCache, frontmatter) {
@@ -292,7 +300,7 @@ function addFile(app, p, content, h1InCache, frontmatter) {
     let cache = null;
     if (h1InCache || frontmatter) {
         cache = {};
-        if (h1InCache) cache.headings = [{ level: 1, heading: h1InCache }];
+        if (h1InCache) cache.headings = [h1Heading(content ?? '', h1InCache)];
         if (frontmatter) cache.frontmatter = frontmatter;
     }
     // A frontmatter `title` lives in the file content too (the plugin reads
@@ -1129,12 +1137,10 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     );
     console.log('✓ 23. undo 遇到堆疊頂端身分驗證失敗的紀錄時，跳過並改復原下一筆較舊但仍有效的紀錄，而非卡死（Fix A 回歸測試）');
 
-    // --- 24: scheduleRename's debounce bookkeeping must stay keyed by the
-    // path CAPTURED at schedule time, even if the file is renamed (by this
-    // plugin's own manual command, batch apply, or externally) before the
-    // debounce timer fires — otherwise the fire-time cleanup deletes the
-    // wrong map key, permanently orphaning a stale pendingRenameSource entry
-    // under the OLD path (Fix B regression). Isolated fresh app/plugin.
+    // --- 24: a file renamed (manual command, batch apply, or externally) while
+    // its debounce is pending must not leave a pendingRenameSource entry that
+    // blocks a later file reusing the OLD path (Fix B regression; the
+    // bookkeeping is keyed by the TFile object). Isolated fresh app/plugin.
     const app5 = makeFakeApp();
     const plugin5 = new PluginClass(app5, { id: 'heading-aligner' });
     plugin5._data = { onboardingShown: true };
@@ -1801,7 +1807,7 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     const save = (app, file, text) => { app._files.get(file.path).content = text; };
     const index = (app, file) => {
         const e = app._files.get(file.path);
-        e.cache = { headings: [{ level: 1, heading: e.content.match(/^# (.*)$/m)[1] }] };
+        e.cache = { headings: [h1Heading(e.content, e.content.match(/^# (.*)$/m)[1])] };
         indexFile(app, file);
     };
 
@@ -1846,24 +1852,21 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     assert.deepEqual(t34.app._renameCalls, [{ from: 'notes/Closed.md', to: 'notes/Closed Now.md' }]);
     console.log('✓ 34. 等待中切換／關閉筆記：存檔索引後照樣改名');
 
-    // --- 35: renamed, deleted, mode switched, or unloaded while waiting → dropped ---
+    // --- 35: mode switched or unloaded while waiting → dropped ---
     for (const [label, drop] of [
-        ['rename', async (t, f) => { const old = f.path; await t.app.fileManager.renameFile(f, 'notes/By Hand.md'); t.app._vault.rename(f, old); }],
-        ['delete', async (t, f) => { t.app._vault.delete(f); }],
-        ['mode', async (t) => { t.plugin.settings.renameTrigger = 'manual'; t.plugin.cancelPendingRenames(); }],
-        ['unload', async (t) => { t.plugin.onunload(); }],
+        ['mode', (t) => { t.plugin.settings.renameTrigger = 'manual'; t.plugin.cancelPendingRenames(); }],
+        ['unload', (t) => { t.plugin.onunload(); }],
     ]) {
         const t = await start10();
         const f = editing(t.app, 'Gone', 'Gone Later');
         await sleep(160);
-        await drop(t, f);
-        const before = t.app._renameCalls.length;
+        drop(t);
         save(t.app, f, '# Gone Later\n');
         index(t.app, f);
         await sleep(40);
-        assert.equal(t.app._renameCalls.length, before, `${label}: the waiting rename is dropped`);
+        assert.equal(t.app._renameCalls.length, 0, `${label}: the waiting rename is dropped`);
     }
-    console.log('✓ 35. 等待中改名、刪除、切換觸發模式、卸載外掛：等待清除');
+    console.log('✓ 35. 等待中切換觸發模式、卸載外掛：等待清除');
 
     // --- 36: a synced write (no local editor-change) never renames ---
     const t36 = await start10();
@@ -1894,5 +1897,73 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     assert.deepEqual(t38.app._renameCalls, [{ from: 'notes/undone.md', to: 'notes/Undone Target.md' }]);
     console.log('✓ 38. 沒有 changed 事件時，備援計時器確認磁碟與編輯器一致後改名');
 
-    console.log('\nE2E smoke test: 58/58 scenarios passed（真實 production bundle main.js）');
+    // --- 39: indexing slower than the 5 s fallback: disk == editor is not proof ---
+    const t39 = await start10();
+    const f39 = editing(t39.app, 'Slow', 'Slow Index');
+    save(t39.app, f39, '# Slow Index\n');
+    await sleep(5300);
+    assert.equal(t39.app._renameCalls.length, 0, 'the fallback does not rename from a cache that lags the file');
+    index(t39.app, f39);
+    await sleep(40);
+    assert.deepEqual(t39.app._renameCalls, [{ from: 'notes/Slow.md', to: 'notes/Slow Index.md' }]);
+    console.log('✓ 39. 索引超過備援時間：不用舊 H1 改名，索引到了才改');
+
+    // --- 40: only a 'changed' newer than the last keystroke counts ---
+    const t40 = await start10();
+    const f40 = editing(t40.app, 'Split', 'Split Ha');
+    save(t40.app, f40, '# Split Ha\n');
+    index(t40.app, f40); // autosave of the half-typed text
+    t40.app._ws['editor-change'](null, { file: f40 }); // one more keystroke
+    t40.app._editors.clear(); // no editor to compare with (closing / Canvas embed)
+    await sleep(180);
+    assert.equal(t40.app._renameCalls.length, 0, 'the half-typed H1 is not used');
+    save(t40.app, f40, '# Split Half\n');
+    index(t40.app, f40);
+    await sleep(40);
+    assert.deepEqual(t40.app._renameCalls, [{ from: 'notes/Split.md', to: 'notes/Split Half.md' }]);
+    console.log('✓ 40. 只承認最後一次按鍵之後的 changed');
+
+    // --- 41: the plugin's own rename must not cancel a newer wait ---
+    const t41 = await start10();
+    const f41 = addFile(t41.app, 'notes/c-start.md', '# C Mid\n', 'C Mid');
+    t41.app._editors.set(f41.path, '# C Final\n');
+    t41.app._activeFile = f41;
+    t41.app._ws['editor-change'](null, { file: f41 });
+    await sleep(160);
+    t41.plugin._commands.find((c) => c.id === 'rename-active-file-from-h1').checkCallback(false);
+    await sleep(40);
+    assert.equal(t41.app._renameCalls.at(-1).to, 'notes/C Mid.md', 'setup: manual rename from the cached H1');
+    save(t41.app, f41, '# C Final\n');
+    index(t41.app, f41);
+    await sleep(40);
+    assert.equal(t41.app._renameCalls.at(-1).to, 'notes/C Final.md', 'the newer edit still lands');
+    console.log('✓ 41. 外掛自己的改名不會取消使用者較新的等待');
+
+    // --- 42: a wait left behind must not block a new file at the same path ---
+    const t42 = await start10({ renameTrigger: 'both', fileOpenDebounceMs: 50 });
+    const f42 = editing(t42.app, 'Left', 'Left Unsaved');
+    await sleep(160);
+    t42.app._files.delete(f42.path);
+    t42.app._editors.clear();
+    const fNew42 = addFile(t42.app, 'notes/Left.md', '# Fresh Note\n', 'Fresh Note');
+    t42.app._ws['file-open'](fNew42);
+    await sleep(100);
+    assert.deepEqual(t42.app._renameCalls, [{ from: 'notes/Left.md', to: 'notes/Fresh Note.md' }]);
+    console.log('✓ 42. 殘留的等待不擋同路徑的新檔案');
+
+    // --- 43: note closed: a 'changed' older than the file does not release the wait ---
+    const t43 = await start10();
+    const f43 = editing(t43.app, 'Shut', 'Shut Done');
+    await sleep(160);
+    t43.app._editors.clear();
+    save(t43.app, f43, '# Shut Done\n');
+    t43.app._ws['cache:changed'](f43, '# Shut Do\n', null); // older save, indexed late
+    await sleep(40);
+    assert.equal(t43.app._renameCalls.length, 0, 'data older than the file is ignored');
+    index(t43.app, f43);
+    await sleep(40);
+    assert.deepEqual(t43.app._renameCalls, [{ from: 'notes/Shut.md', to: 'notes/Shut Done.md' }]);
+    console.log('✓ 43. 筆記已關閉：changed 內容要等於檔案才放行');
+
+    console.log('\nE2E smoke test: 63/63 scenarios passed（真實 production bundle main.js）');
 })().catch((e) => { console.error('SMOKE TEST FAILED:', e); process.exit(1); });

@@ -1,85 +1,131 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { EditIndexGate, INDEX_FALLBACK_MS } from '../src/edit-index-gate';
+import type { CachedMetadata } from 'obsidian';
+import { cacheMatches, EditIndexGate, INDEX_FALLBACK_MS } from '../src/edit-index-gate';
 
 const file = { path: 'a.md' } as any;
+
+/** Cache as Obsidian would report it for `indexedText` (first `# ` line). */
+function cacheFor(indexedText: string): CachedMetadata {
+    const m = /^# (.*?)\r?$/m.exec(indexedText);
+    if (!m) return {};
+    const end = m.index + 2 + m[1].length;
+    return {
+        headings: [{
+            level: 1,
+            heading: m[1],
+            position: { start: { line: 0, col: 0, offset: m.index }, end: { line: 0, col: 0, offset: end } },
+        }],
+    };
+}
 
 describe('EditIndexGate', () => {
     let buffer: string | undefined;
     let disk: string;
+    let cache: CachedMetadata;
     let gate: EditIndexGate;
-    let done: ReturnType<typeof vi.fn<(indexed: boolean) => void>>;
+    let done: ReturnType<typeof vi.fn<() => void>>;
 
     beforeEach(() => {
         vi.useFakeTimers();
         buffer = '# New\n';
         disk = '# Old\n';
-        gate = new EditIndexGate(() => buffer, async () => disk);
-        done = vi.fn<(indexed: boolean) => void>();
+        cache = cacheFor(disk);
+        gate = new EditIndexGate(() => buffer, async () => disk, () => cache);
+        done = vi.fn<() => void>();
         gate.edited(file);
     });
     afterEach(() => vi.useRealTimers());
 
+    const flush = () => vi.advanceTimersByTimeAsync(0);
+    const fallback = () => vi.advanceTimersByTimeAsync(INDEX_FALLBACK_MS);
+    const changed = async (data: string) => { gate.indexed(file, data); await flush(); };
+
     it('already indexed (long debounce): runs at once, ignoring CRLF and BOM', async () => {
-        gate.indexed(file, '\uFEFF# New\r\n');
+        await changed('\uFEFF# New\r\n');
         await gate.whenIndexed(file, done);
-        expect(done).toHaveBeenCalledWith(true);
+        expect(done).toHaveBeenCalledTimes(1);
     });
 
     it('waits for the matching changed event; a stale one does not count', async () => {
         await gate.whenIndexed(file, done);
-        gate.indexed(file, '# Old\n');
+        await changed('# Old\n');
         expect(done).not.toHaveBeenCalled();
-        expect(gate.isWaiting(file)).toBe(true);
-        gate.indexed(file, '# New\n');
+        await changed('# New\n');
         expect(done).toHaveBeenCalledTimes(1);
-        expect(gate.isWaiting(file)).toBe(false);
     });
 
-    it('note closed: an older indexed text does not match the newer file', async () => {
-        gate.indexed(file, '# Old\n');
+    it('only a changed after the last keystroke counts', async () => {
+        await changed('# New\n');
+        gate.edited(file);
         buffer = undefined;
         disk = '# New\n';
         await gate.whenIndexed(file, done);
         expect(done).not.toHaveBeenCalled();
-        gate.indexed(file, '# New\n');
-        expect(done).toHaveBeenCalledWith(true);
+    });
+
+    it('note closed: changed data must equal the file', async () => {
+        buffer = undefined;
+        disk = '# New\n';
+        await gate.whenIndexed(file, done);
+        await changed('# Ne\n');
+        expect(done).not.toHaveBeenCalled();
+        await changed('# New\n');
+        expect(done).toHaveBeenCalledTimes(1);
     });
 
     it('a new edit or cancel abandons the wait and its timer', async () => {
         await gate.whenIndexed(file, done);
         gate.edited(file);
-        gate.indexed(file, '# New\n');
+        await changed('# New\n');
+        gate.edited(file);
         await gate.whenIndexed(file, done);
-        done.mockClear();
         gate.cancel(file);
-        await vi.advanceTimersByTimeAsync(INDEX_FALLBACK_MS * 2);
+        await fallback();
         expect(done).not.toHaveBeenCalled();
     });
 
-    it('fallback: file matches the editor → run', async () => {
+    it('fallback: file, editor and cache agree → run', async () => {
         await gate.whenIndexed(file, done);
         disk = '# New\n';
-        await vi.advanceTimersByTimeAsync(INDEX_FALLBACK_MS);
-        expect(done).toHaveBeenCalledWith(true);
+        cache = cacheFor(disk);
+        await fallback();
+        expect(done).toHaveBeenCalledTimes(1);
     });
 
-    it('fallback: edit still unsaved → give up', async () => {
+    it('fallback: saved but the cache still lags → keep waiting for changed', async () => {
         await gate.whenIndexed(file, done);
-        await vi.advanceTimersByTimeAsync(INDEX_FALLBACK_MS);
-        expect(done).toHaveBeenCalledWith(false);
-        expect(gate.isWaiting(file)).toBe(false);
+        disk = '# New\n';
+        await fallback();
+        expect(done).not.toHaveBeenCalled();
+        await changed('# New\n');
+        expect(done).toHaveBeenCalledTimes(1);
     });
 
-    it('fallback: unreadable file → give up', async () => {
-        gate = new EditIndexGate(() => undefined, async () => { throw new Error('gone'); });
+    it('fallback: edit still unsaved, or file unreadable → no run', async () => {
         await gate.whenIndexed(file, done);
-        await vi.advanceTimersByTimeAsync(INDEX_FALLBACK_MS);
-        expect(done).toHaveBeenCalledWith(false);
+        await fallback();
+        expect(done).not.toHaveBeenCalled();
+        gate = new EditIndexGate(() => undefined, async () => { throw new Error('gone'); }, () => cache);
+        await gate.whenIndexed(file, done);
+        await fallback();
+        expect(done).not.toHaveBeenCalled();
+    });
+});
+
+describe('cacheMatches', () => {
+    it('the cached H1 must be exactly that whole line of the text', () => {
+        const cache = cacheFor('# Old\n');
+        expect(cacheMatches(cache, '# Old\nbody\n')).toBe(true);
+        expect(cacheMatches(cache, '# Old\r\n')).toBe(true);
+        expect(cacheMatches(cache, '# Old!\n')).toBe(false);
+        expect(cacheMatches(cache, '# New\n')).toBe(false);
+        expect(cacheMatches(cache, 'x\n# Old\n')).toBe(false);
     });
 
-    it('changed for a file without a local edit is ignored', () => {
-        const other = { path: 'b.md' } as any;
-        gate.indexed(other, 'x');
-        expect(gate.isWaiting(other)).toBe(false);
+    it('a cache without an H1 matches only text without an H1-looking line', () => {
+        expect(cacheMatches({}, '## sub\n#tag\n')).toBe(true);
+        expect(cacheMatches({}, 'a\n# Typed\n')).toBe(false);
+        expect(cacheMatches({}, 'Typed\r\n===\r\n')).toBe(false);
+        expect(cacheMatches(null, 'a\n')).toBe(false);
     });
 });

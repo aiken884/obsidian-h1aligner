@@ -25,7 +25,7 @@ The Obsidian CLI vault id is always `ObsidianTestVault`, and the vault is the si
 
 - Obsidian desktop running; `obsidian` CLI available (`obsidian help` to confirm).
 - The build under test deployed to TestVault **only** — this skill provisions the *workspace*, not the plugin build. Build the branch/commit under test, then copy `main.js` / `manifest.json` / `styles.css` into TestVault's `.obsidian/plugins/heading-aligner/` (Mac `/Users/aikenlin/Obsidian/ObsidianTestVault`, PC `C:\Obsidian\ObsidianTestVault`). Do **not** run `scripts/dev-deploy.mjs` for unreleased branches — it also writes the real vault. Append ` [dev build <short-hash> <branch>]` to `description` in TestVault's copy of `manifest.json` (never `version`).
-- Read what this phase actually needs before designing fixtures: `docs/MOBILE-TESTING.md` (items 1–16 for 0.12.0; **17–19 for batch 2** on `feature/0.12.0-batch2`), plus the matching design doc (`docs/design-batch2-explain-oos-folder-preview.md` for batch 2).
+- Read what this phase actually needs before designing fixtures: `docs/MOBILE-TESTING.md` (the items for the feature under test), plus its design doc under `docs/`.
 - Disk version stays at the last release until `npm version`; the description marker is how you tell builds apart — record the same hash in the Verification Log.
 
 ## Procedure
@@ -85,9 +85,9 @@ p.settings = { ...p.settings, renameTrigger: 'file-open', includeFolders: [], ig
 await p.saveSettings();
 ```
 
-## Batch 2 extras (items 17–19)
+## Extra fixtures: explain, ignored folders, folder preview (items 17–19)
 
-On `feature/0.12.0-batch2` only. Keep the Phase-1 baseline, then add (names in zh-TW):
+Use when testing these features. Keep the Phase-1 baseline, then add (names in zh-TW):
 
 | Fixture | Role |
 |---|---|
@@ -100,9 +100,9 @@ On `feature/0.12.0-batch2` only. Keep the Phase-1 baseline, then add (names in z
 
 Index note must stay locked. After a scope/include-ignore pass, restore `includeFolders` / `ignoreFolders`.
 
-## Batch 3 extras (items 20–23)
+## Extra fixtures (items 20–23)
 
-On `feature/0.12.0-batch3` only. Add to the Phase-1 baseline (names in zh-TW):
+Use when testing these features. Add to the Phase-1 baseline (names in zh-TW):
 
 | Fixture | Role |
 |---|---|

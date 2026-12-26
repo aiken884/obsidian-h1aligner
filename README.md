@@ -53,7 +53,7 @@ Designed for people who care more about predictability than magic.
 
 ### Engineered like it matters
 
-H1Aligner is built with the level of care you'd expect from a tool that touches every filename in your vault. It ships with **649 automated tests** (including property-based fuzzing of the sanitiser and the experimental tag-mover across thousands of random inputs each), **75 end-to-end scenarios** driven against the real production bundle, mutation testing on the highest-risk logic to verify the tests actually catch regressions (not just execute the code), and continuous integration on every push to `main` and every pull request. It is verified on desktop and mobile, localised in **English, Traditional Chinese and Japanese** following your Obsidian language setting, and it is free and open source, MIT-licensed.
+H1Aligner is built with the level of care you'd expect from a tool that touches every filename in your vault. It ships with **664 automated tests** (including property-based fuzzing of the sanitiser and the experimental tag-mover across thousands of random inputs each), **76 end-to-end scenarios** driven against the real production bundle, mutation testing on the highest-risk logic to verify the tests actually catch regressions (not just execute the code), and continuous integration on every push to `main` and every pull request. It is verified on desktop and mobile, localised in **English, Traditional Chinese and Japanese** following your Obsidian language setting, and it is free and open source, MIT-licensed.
 
 ---
 
@@ -138,7 +138,8 @@ trigger: file-open (100ms) | editor-change (local typing only, 2s —
             │     └─ cap at 255 UTF-8 bytes incl. extension
             │        (APFS / ext4 / NTFS NAME_MAX)
             ├─ guard layers
-            │     ├─ L1 no H1 (or title)       → skip
+            │     ├─ L1 no H1 (or title)       → skip; also when it still holds an
+            │     │     unfilled `{{title}}` / `{{date}}` / `{{time}}`
             │     ├─ L2 empty after sanitize   → skip
             │     ├─ L3 same as current name   → skip (idempotent);
             │     │     'case-only' skip when that policy is off
@@ -160,6 +161,8 @@ Backlinks update automatically because the plugin uses `app.fileManager.renameFi
 **Manual commands always notify.** The Notice level setting only controls automatic renames. Manual invocations always report their outcome — including skip reasons like `no-h1`, `locked`, or `collision`.
 
 **Daily notes are protected by default.** Date-named notes (`2026-07-03.md`) are never auto-renamed thanks to the default exclude pattern. Remove it if you actually want that.
+
+**Template placeholders are not names.** If the H1 (or the title used instead) still contains `{{title}}`, `{{date}}` or `{{time}}`, no command or trigger renames the note until you replace it. A template with a fixed H1 such as `# Meeting notes` is a real heading, so every note made from it is renamed to that. Leave the H1 out of a default template, or use the on-leave or manual trigger.
 
 **Undo is session-scoped.** Up to 20 renames, newest first, this session only. Undo restores the filename only: an old-name alias or moved tags that the same rename wrote to frontmatter stay in place. If the H1 still differs from the restored name and an automatic trigger is active, the next trigger renames it again — lock the note or fix the H1 to make the old name stick. When a rename shows a notice, that notice itself carries an **Undo** button for about 8 seconds — no command palette required. A toast that a later rename has superseded (of the same or a different file) refuses to undo and tells you to use the command instead, so an old toast can never revert the wrong thing.
 
@@ -198,9 +201,9 @@ Requires Obsidian 1.13.0+. Works on desktop and mobile (`isDesktopOnly: false`, 
 npm run dev            # watch-mode build
 npm run build          # type-check + production build
 npm run lint           # official obsidianmd eslint ruleset (community-scan clean)
-npm test               # 649 unit tests (vitest, incl. property-based)
+npm test               # 664 unit tests (vitest, incl. property-based)
 npm run test:coverage  # + v8 coverage report
-npm run test:e2e       # 75 E2E scenarios against the built bundle
+npm run test:e2e       # 76 E2E scenarios against the built bundle
 npm run test:mutation  # Stryker mutation testing (src/tag-mover.ts) — see docs/mutation-testing-tag-mover.md
 ```
 

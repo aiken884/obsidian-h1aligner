@@ -89,6 +89,7 @@ vi.mock('obsidian', () => {
 // list notice.test.ts exercises for noticeFor().
 const SKIP_REASONS: RenameSkipReason[] = [
     'no-h1',
+    'unfilled-template',
     'locked',
     'case-only',
     'collision',

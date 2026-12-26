@@ -16,6 +16,17 @@ export interface TemplateContext {
     ctime: number;
 }
 
+/** Obsidian's core template variables, optionally with a format: {{title}}, {{date:YYYY}}. */
+const UNFILLED_VARIABLE = /\{\{\s*(?:title|date|time)\s*(?::[^{}]*)?\}\}/i;
+
+/**
+ * Whether an H1/title still holds a template variable Obsidian did not fill in
+ * (reported on 1.16.1 for `{{title}}` in the default template for new notes).
+ */
+export function hasUnfilledVariable(text: string): boolean {
+    return UNFILLED_VARIABLE.test(text);
+}
+
 const DATE_TOKEN = /\{\{date(?::([^}]*))?\}\}/g;
 const H1_TOKEN = /\{\{h1\}\}/g;
 

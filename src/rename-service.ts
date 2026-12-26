@@ -11,6 +11,7 @@
  * Guard layers:
  *   L0 locked               → frontmatter `h1aligner-lock: true` (opt-out per file)
  *   L1 no-h1                → no rename
+ *   L1 unfilled-template    → no rename (H1 still holds e.g. `{{title}}`)
  *   L2 empty-after-sanitize → no rename
  *   L3 same-name            → no rename (idempotent); 'case-only' when the
  *                             names differ only by case/NFC and the
@@ -31,7 +32,7 @@ import type { App, TFile } from 'obsidian';
 import { extractFirstH1, extractFrontmatterTitle, hasFrontmatterLock, isLockValue } from './heading';
 import { renameKeepingCase } from './case-rename';
 import { sanitizeFileName } from './filename';
-import { renderNameTemplate } from './template';
+import { hasUnfilledVariable, renderNameTemplate } from './template';
 import type { H1AlignerSettings } from './settings';
 import type { RenameHistory, RenameRecord } from './history';
 import {
@@ -46,6 +47,7 @@ export type RenameSkipReason =
     | 'none'
     | 'locked'
     | 'no-h1'
+    | 'unfilled-template'
     | 'empty-after-sanitize'
     | 'same-name'
     | 'case-only'
@@ -401,6 +403,11 @@ export class RenameService {
             // L1: No H1 (and no usable title when the fallback is on)
             if (!h1) {
                 return { skipped: 'no-h1', newName: null };
+            }
+            // A note fresh from a template whose variable was not filled in:
+            // `# {{title}}` is a placeholder, not a name.
+            if (hasUnfilledVariable(h1)) {
+                return { skipped: 'unfilled-template', newName: null };
             }
 
             // Template + sanitize — byte budget keeps base + '.' + ext within

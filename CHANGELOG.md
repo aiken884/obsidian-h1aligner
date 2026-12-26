@@ -3,6 +3,7 @@
 Published on the Obsidian Community Plugins directory; versioning follows SemVer.
 
 ## Unreleased
+- **Fix**: a note whose first H1 (or frontmatter title, when that setting is on) still contains an unfilled template variable (`{{title}}`, `{{date}}` or `{{time}}`, with or without a format) is no longer renamed to the placeholder. Obsidian 1.16 can start every new note from a default template, and `{{title}}` was reported as not filled in there on 1.16.1. All triggers, the manual command and the previews skip such a note and say why. **Behavior change**: a heading that contains one of these on purpose is skipped too.
 - **Maintenance**: type checking now runs on TypeScript 7 (`@typescript/native`, an alias of `typescript`); linting and other tools that need the TypeScript API stay on TypeScript 6 through the official `@typescript/typescript6` package installed as `typescript`. No effect on the published artifacts.
 
 ## 0.14.1 — 2026-12-22

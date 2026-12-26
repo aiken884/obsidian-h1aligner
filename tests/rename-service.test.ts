@@ -165,6 +165,17 @@ describe('RenameService', () => {
             expect(app.fileManager.renameFile).not.toHaveBeenCalled();
         });
 
+        it.each([false, true])('unfilled template variable: skips (dryRun %s)', async (dryRun) => {
+            const file = makeFile({ basename: 'New note' });
+            app.metadataCache.getFileCache.mockReturnValue({
+                headings: [{ level: 1, heading: '{{title}}' }],
+            });
+            const svc = new RenameService(app as any, () => settings);
+            const out = await svc.renameFromH1(file as any, { dryRun });
+            expect(out).toEqual({ skipped: 'unfilled-template', newName: null });
+            expect(app.fileManager.renameFile).not.toHaveBeenCalled();
+        });
+
         it('L2 empty-after-sanitize: skips when H1 sanitises to empty', async () => {
             const file = makeFile({ basename: 'doc' });
             // All-illegal H1 → replace with spaces → trim → empty
@@ -803,6 +814,14 @@ describe('frontmatter title fallback (batch 3)', () => {
         const out = await svc.renameFromH1(file as any);
         expect(out.newName).toBe('Real H1');
         expect(out.nameSource).toBeUndefined();
+    });
+
+    it('an unfilled title value is skipped, not used as the name', async () => {
+        const file = makeFile({ basename: 'New note' });
+        setNote({ title: '{{title}}' });
+        const out = await svc.renameFromH1(file as any);
+        expect(out.skipped).toBe('unfilled-template');
+        expect(app.fileManager.renameFile).not.toHaveBeenCalled();
     });
 
     it('an H1 that sanitizes to empty stays empty-after-sanitize — the title is NOT used', async () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { renderNameTemplate } from '../src/template';
+import { hasUnfilledVariable, renderNameTemplate } from '../src/template';
 
 const CTIME = new Date(2026, 6, 3, 9, 5, 7).getTime(); // 2026-07-03 09:05:07 local
 
@@ -48,4 +48,15 @@ describe('renderNameTemplate', () => {
         // render to a CONSTANT name for every note — must fall back to the H1.
         expect(renderNameTemplate('{{date:{{h1}} }}', { h1: 'Real', ctime: CTIME })).toBe('Real');
     });
+});
+
+describe('hasUnfilledVariable', () => {
+    it.each(['{{title}}', 'Log {{date}}', '{{ Title }}', '{{date:YYYY-MM-DD}} notes', '{{time:HH:mm}}'])(
+        'detects %s',
+        (text) => expect(hasUnfilledVariable(text)).toBe(true),
+    );
+    it.each(['My title', 'Vue {{ message }}', '{title}', '{{h1}}', '{{titles}}', '{{title'])(
+        'leaves %s alone',
+        (text) => expect(hasUnfilledVariable(text)).toBe(false),
+    );
 });

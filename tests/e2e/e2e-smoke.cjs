@@ -2214,5 +2214,20 @@ function addTaggedFile(app, p, h1, body, tagNames) {
     assert.deepEqual(t55.app._renameCalls, []);
     console.log('✓ 55. 筆記關閉後幾秒內的同步寫入不改名');
 
-    console.log('\nE2E smoke test: 75/75 scenarios passed（真實 production bundle main.js）');
+    // --- 56: a new note whose template variable was not filled in ---
+    const t56 = await start10({ renameTrigger: 'file-open', fileOpenDebounceMs: 20 });
+    const f56 = addFile(t56.app, 'notes/new.md', '# {{title}}\n', '{{title}}');
+    t56.app._activeFile = f56;
+    t56.app._ws['file-open'](f56);
+    await sleep(150);
+    assert.deepEqual(t56.app._renameCalls, [], 'a placeholder H1 never becomes the name');
+    const e56 = t56.app._files.get(f56.path);
+    e56.content = '# Filled in\n';
+    e56.cache = { headings: [h1Heading('# Filled in\n', 'Filled in')] };
+    t56.app._ws['file-open'](f56);
+    await sleep(150);
+    assert.deepEqual(t56.app._renameCalls, [{ from: 'notes/new.md', to: 'notes/Filled in.md' }]);
+    console.log('✓ 56. H1 還有未代入的範本變數：不改名，填好後照常改名');
+
+    console.log('\nE2E smoke test: 76/76 scenarios passed（真實 production bundle main.js）');
 })().catch((e) => { console.error('SMOKE TEST FAILED:', e); process.exit(1); });

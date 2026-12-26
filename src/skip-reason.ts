@@ -16,6 +16,8 @@ export function describeSkipReason(reason: RenameSkipReason): string {
             return t('batch.reason.locked');
         case 'no-h1':
             return t('batch.reason.noH1');
+        case 'unfilled-template':
+            return t('batch.reason.unfilledTemplate');
         case 'empty-after-sanitize':
             return t('batch.reason.emptyAfterSanitize');
         case 'same-name':

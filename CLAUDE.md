@@ -11,7 +11,7 @@
 
 ## 發版
 
-- 已發布：**0.14.1**（2026-12-22，tag `0.14.1`；edit 觸發與 H1 判讀修正、只改大小寫改名、資料夾清單雙引號寫法；單元 649、E2E 75/75）。GitHub：https://github.com/aiken884/obsidian-h1aligner/releases/tag/0.14.1 。前一版 0.14.0（同日）。實機驗證與限制見 `docs/MOBILE-TESTING.md` Verification Log（實體 Android 未驗證）。
+- 已發布：**0.14.2**（2026-12-29，tag `0.14.2`；H1 仍有未代入的範本變數時不改名、型別檢查改 TypeScript 7；單元 664、E2E 76/76）。GitHub：https://github.com/aiken884/obsidian-h1aligner/releases/tag/0.14.2 。前一版 0.14.1（2026-12-22）。0.14.2 只在 Mac（Obsidian 1.16.2）做過 smoke test，Windows、手機未測；開發者後台 Review 尚未確認。實機驗證與限制見 `docs/MOBILE-TESTING.md` Verification Log（實體 Android 未驗證）。
 - 待辦：TypeScript 依官方並行安裝法（2026-12-22）：`@typescript/native` 是 TS 7（`tsc`，型別檢查用），`typescript` 是 `@typescript/typescript6`（API 給 typescript-eslint）；typescript-eslint 支援 TS 7（typescript-eslint#10940）後再合回單一套件。版本號由發版時 `npm version` 處理，功能分支上不要動 `package.json`／`manifest.json`／`versions.json`。實機驗證只測有變動的部分（Aiken 2026-12-22）。
 - 0.13.x 熱修需要 Aiken 另行授權，才在 main 上做。合併與比較一律以 `origin/main` 為準（先 `git fetch`）。
 - 發版由 Home 執行（`npm version`、tag、GitHub release）。Home 沒有 GUI Obsidian（但可用 SSH 對 Mac 讀寫檔案；2026-11-17 實測 Mac 暫存目錄可寫入，TestVault 資料夾權限可寫）：`RELEASING.md` 的桌面 smoke test（含從上一版升級）、`docs/MOBILE-TESTING.md` 的桌面項目、發版後的 Post-release verification，要由 Mac／PC 或 Aiken 執行，結果記進 Verification Log。Mac 不必部署或更換 TestVault，除非 Aiken 要求。
